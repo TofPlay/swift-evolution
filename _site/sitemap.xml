@@ -1989,8 +1989,20 @@
     <lastmod>2026-11-13T21:24:52.669Z</lastmod>
   </url>
   <url>
+    <loc>https://tofplay.github.io/swift-evolution/swift-6-5/se-0535-add-cli-for-editing-global-mirrors-configuration/</loc>
+    <lastmod>2026-11-21T17:47:47.193Z</lastmod>
+  </url>
+  <url>
+    <loc>https://tofplay.github.io/swift-evolution/swift-6-5/se-0536-package-registry-search/</loc>
+    <lastmod>2026-11-21T17:50:04.044Z</lastmod>
+  </url>
+  <url>
     <loc>https://tofplay.github.io/swift-evolution/swift-6-5/se-0537-section-placement-control-for-functions/</loc>
     <lastmod>2026-11-13T21:25:19.368Z</lastmod>
+  </url>
+  <url>
+    <loc>https://tofplay.github.io/swift-evolution/swift-6-5/se-0540-default-target-settings/</loc>
+    <lastmod>2026-11-21T17:52:13.460Z</lastmod>
   </url>
   <url>
     <loc>https://tofplay.github.io/swift-evolution/swift-6-5/se-0541-flexible-swift-c-interoperability-for-packages/</loc>
@@ -2007,6 +2019,10 @@
   <url>
     <loc>https://tofplay.github.io/swift-evolution/swift-6-5/se-0547-swiftpm-support-for-compilation-caching/</loc>
     <lastmod>2026-11-13T21:28:10.423Z</lastmod>
+  </url>
+  <url>
+    <loc>https://tofplay.github.io/swift-evolution/swift-6-5/se-0548-resignremoteid-for-remote-distributed-actor-references/</loc>
+    <lastmod>2026-11-21T17:54:07.850Z</lastmod>
   </url>
   <url>
     <loc>https://tofplay.github.io/swift-evolution/swift-6-5/se-0551-span-over-a-single-value/</loc>
@@ -2219,5 +2235,25 @@
   <url>
     <loc>https://tofplay.github.io/swift-evolution/swiftpm/se-0511-swiftpm-add-target-plugin-command/</loc>
     <lastmod>2026-08-11T14:22:09.255Z</lastmod>
+  </url>
+  <url>
+    <loc>https://tofplay.github.io/swift-evolution/swiftpm/se-0535-add-cli-for-editing-global-mirrors-configuration/</loc>
+    <lastmod>2026-11-21T17:47:47.193Z</lastmod>
+  </url>
+  <url>
+    <loc>https://tofplay.github.io/swift-evolution/swiftpm/se-0536-package-registry-search/</loc>
+    <lastmod>2026-11-21T17:50:04.044Z</lastmod>
+  </url>
+  <url>
+    <loc>https://tofplay.github.io/swift-evolution/swiftpm/se-0540-default-target-settings/</loc>
+    <lastmod>2026-11-21T17:52:13.460Z</lastmod>
+  </url>
+  <url>
+    <loc>https://tofplay.github.io/swift-evolution/swiftpm/se-0545-swiftpm-build-performance-debugging-options/</loc>
+    <lastmod>2026-11-13T21:27:25.122Z</lastmod>
+  </url>
+  <url>
+    <loc>https://tofplay.github.io/swift-evolution/swiftpm/se-0547-swiftpm-support-for-compilation-caching/</loc>
+    <lastmod>2026-11-13T21:28:10.423Z</lastmod>
   </url>
 </urlset>
