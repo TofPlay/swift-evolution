@@ -121,67 +121,107 @@
 <h2 id="g%C3%A9n%C3%A9r%C3%A9-avec" tabindex="-1"><a href="#g%C3%A9n%C3%A9r%C3%A9-avec" class="header-anchor">Généré avec</a></h2>
 <p>LM Studio/Gemma 4</p>
 <h2 id="disponible-%C3%A0-partir-de" tabindex="-1"><a href="#disponible-%C3%A0-partir-de" class="header-anchor">Disponible à partir de</a></h2>
-<p>Swift 6.0</p>
+<p>Swift 6</p>
 <h2 id="lien" tabindex="-1"><a href="#lien" class="header-anchor">Lien</a></h2>
 <p><a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md">SE-0413 - Typed throws</a></p>
 <h2 id="r%C3%A9sum%C3%A9" tabindex="-1"><a href="#r%C3%A9sum%C3%A9" class="header-anchor">Résumé</a></h2>
-<p>La proposition introduit les "typed throws" dans Swift, permettant de spécifier un type d'erreur concret pour les fonctions et les fermetures (closures) marquées <code>throws</code>. Jusqu'à présent, Swift utilisait un type existentiel <code>any Error</code>, ce qui entraînait une perte d'information sur le type exact de l'erreur, rendant la gestion exhaustive des erreurs difficile et limitant l'utilisation de <code>Result</code> ou de <code>Task</code> de manière fluide.</p>
-<p>Les bénéfices principaux sont :</p>
-<ol>
-<li><strong>Précision du typage</strong> : Permet de savoir exactement quelles erreurs une fonction peut lever, facilitant la gestion exhaustive dans les blocs <code>do-catch</code>.</li>
-<li><strong>Interopérabilité</strong> : Facilite la conversion entre les fonctions lançant des erreurs (<code>throws</code>) et le type <code>Result</code>.</li>
-<li><strong>Performance</strong> : Réduit la surcharge liée aux types existentiels (<code>any Error</code>), ce qui est crucial pour les environnements contraints comme <em>Embedded Swift</em>.</li>
-<li><strong>Amélioration de <code>rethrows</code></strong> : Permet de modéliser plus précisément les fonctions génériques qui propagent l'erreur exacte de leur argument (ex: <code>map</code>).</li>
-</ol>
+<p>La proposition SE-0413 introduit les <strong>typed throws</strong>, une extension du système de gestion des erreurs de Swift. Cette fonctionnalité permet de spécifier un type d'erreur concret pour une fonction ou une closure, remplaçant l'utilisation par défaut de l'existential <code>any Error</code>. Cela améliore la précision du typage, facilite l'interopérabilité avec le type <code>Result</code>, et permet des optimisations de performance en évitant l'encapsulation dans un type existential.</p>
+<h2 id="r%C3%A9sum%C3%A9-technique" tabindex="-1"><a href="#r%C3%A9sum%C3%A9-technique" class="header-anchor">Résumé technique</a></h2>
+<p>La proposition introduit les mécanismes suivants :</p>
+<ul>
+<li><strong>Annotation de type d'erreur :</strong> Utilisation de la syntaxe <code>throws(ErrorType)</code> pour restreindre les erreurs qu'une fonction peut lever.</li>
+<li><strong>Inférence de type dans les blocs <code>do-catch</code> :</strong> Le compilateur détermine le type d'erreur spécifique dans un bloc <code>do</code> si toutes les fonctions appelées lancent le même type d'erreur.</li>
+<li><strong>Support pour <code>Never</code> :</strong> Une fonction déclarée <code>throws(Never)</code> est sémantiquement équivalente à une fonction non-throwing.</li>
+<li><strong>Amélioration de <code>rethrows</code> :</strong> Permet de propager de manière précise le type d'erreur d'une closure vers la fonction parente, particulièrement utile dans les fonctions génériques.</li>
+<li><strong>Types d'erreurs opaques :</strong> Possibilité d'utiliser <code>throws(some Error)</code> pour masquer le type concret tout en conservant une précision de typage supérieure à <code>any Error</code>.</li>
+<li><strong>Subtypage des fonctions :</strong> Introduction de règles de sous-typage permettant de passer d'une fonction lançant une erreur spécifique à une fonction lançant une erreur plus générique.</li>
+</ul>
 <h2 id="exemple" tabindex="-1"><a href="#exemple" class="header-anchor">Exemple</a></h2>
 <h3 id="avant-se-0413" tabindex="-1"><a href="#avant-se-0413" class="header-anchor">Avant SE-0413</a></h3>
-<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">enum</span> <span class="token class-name">CatError</span><span class="token punctuation">:</span> <span class="token class-name">Error</span> <span class="token punctuation">{</span>
-    <span class="token keyword">case</span> sleeps
-    <span class="token keyword">case</span> sitsAtATree
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">enum</span> <span class="token class-name">DatabaseError</span><span class="token punctuation">:</span> <span class="token class-name">Error</span> <span class="token punctuation">{</span>
+    <span class="token keyword">case</span> connectionLost
+    <span class="token keyword">case</span> queryFailed
 <span class="token punctuation">}</span>
 
-<span class="token keyword">func</span> <span class="token function-definition function">callCat</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">throws</span> <span class="token punctuation">{</span>
-    <span class="token comment">// On ne sait pas quel type d'erreur est lancé sans regarder l'implémentation</span>
-    <span class="token keyword">throw</span> <span class="token class-name">CatError</span><span class="token punctuation">.</span>sleeps
+<span class="token keyword">func</span> <span class="token function-definition function">fetchData</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">throws</span> <span class="token operator">-&gt;</span> <span class="token class-name">Data</span> <span class="token punctuation">{</span>
+    <span class="token comment">// La signature ne précise pas le type d'erreur</span>
+    <span class="token comment">// Elle est implicitement 'throws' (any Error)</span>
+    <span class="token keyword">throw</span> <span class="token class-name">DatabaseError</span><span class="token punctuation">.</span>connectionLost
 <span class="token punctuation">}</span>
 
 <span class="token keyword">func</span> <span class="token function-definition function">process</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
     <span class="token keyword">do</span> <span class="token punctuation">{</span>
-        <span class="token keyword">try</span> <span class="token function">callCat</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+        <span class="token keyword">let</span> data <span class="token operator">=</span> <span class="token keyword">try</span> <span class="token function">fetchData</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+        <span class="token function">print</span><span class="token punctuation">(</span>data<span class="token punctuation">)</span>
     <span class="token punctuation">}</span> <span class="token keyword">catch</span> <span class="token punctuation">{</span>
         <span class="token comment">// 'error' est de type 'any Error'</span>
-        <span class="token comment">// Nécessite un cast explicite pour accéder aux cas de CatError</span>
-        <span class="token keyword">if</span> <span class="token keyword">let</span> catError <span class="token operator">=</span> error <span class="token keyword">as</span><span class="token operator">?</span> <span class="token class-name">CatError</span> <span class="token punctuation">{</span>
-            <span class="token function">print</span><span class="token punctuation">(</span>catError<span class="token punctuation">)</span>
+        <span class="token comment">// Nécessite un casting pour accéder aux cas de DatabaseError</span>
+        <span class="token keyword">if</span> <span class="token keyword">let</span> dbError <span class="token operator">=</span> error <span class="token keyword">as</span><span class="token operator">?</span> <span class="token class-name">DatabaseError</span> <span class="token punctuation">{</span>
+            <span class="token function">print</span><span class="token punctuation">(</span><span class="token string-literal"><span class="token string">"Erreur DB: </span><span class="token interpolation-punctuation punctuation">\(</span><span class="token interpolation">dbError</span><span class="token interpolation-punctuation punctuation">)</span><span class="token string">"</span></span><span class="token punctuation">)</span>
         <span class="token punctuation">}</span>
     <span class="token punctuation">}</span>
 <span class="token punctuation">}</span>
 </code></pre>
-<p>La fonction <code>callCat</code> ne précise pas le type d'erreur qu'elle lève. L'erreur est traitée de manière générique via <code>any Error</code>, obligeant l'utilisateur à effectuer un transtypage (casting) pour identifier l'erreur spécifique, et empêchant le compilateur de vérifier si tous les cas d'erreur sont gérés.</p>
+<p>Le système actuel utilise un type existential <code>any Error</code>. Cela signifie que le compilateur ne sait pas, au moment de l'analyse, quel type d'erreur précis est levé. Pour manipuler une erreur spécifique, le développeur doit effectuer un cast manuel (<code>as?</code>), et l'exhaustivité des cas d'erreur ne peut pas être vérifiée par le compilateur dans un bloc <code>catch</code>.</p>
 <h3 id="apr%C3%A8s-se-0413" tabindex="-1"><a href="#apr%C3%A8s-se-0413" class="header-anchor">Après SE-0413</a></h3>
-<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">enum</span> <span class="token class-name">CatError</span><span class="token punctuation">:</span> <span class="token class-name">Error</span> <span class="token punctuation">{</span>
-    <span class="token keyword">case</span> sleeps
-    <span class="token keyword">case</span> sitsAtATree
+<h4 id="sp%C3%A9cification-du-type-d'erreur" tabindex="-1"><a href="#sp%C3%A9cification-du-type-d'erreur" class="header-anchor">Spécification du type d'erreur</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">enum</span> <span class="token class-name">DatabaseError</span><span class="token punctuation">:</span> <span class="token class-name">Error</span> <span class="token punctuation">{</span>
+    <span class="token keyword">case</span> connectionLost
+    <span class="token keyword">case</span> queryFailed
 <span class="token punctuation">}</span>
 
-<span class="token keyword">func</span> <span class="token function-definition function">callCat</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">throws</span><span class="token punctuation">(</span><span class="token class-name">CatError</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
-    <span class="token comment">// On spécifie explicitement que cette fonction ne peut lever que des CatError</span>
-    <span class="token keyword">throw</span> <span class="token punctuation">.</span>sleeps
+<span class="token comment">// Le type d'erreur est explicitement déclaré</span>
+<span class="token keyword">func</span> <span class="token function-definition function">fetchData</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">throws</span><span class="token punctuation">(</span><span class="token class-name">DatabaseError</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Data</span> <span class="token punctuation">{</span>
+    <span class="token keyword">throw</span> <span class="token punctuation">.</span>connectionLost
 <span class="token punctuation">}</span>
 
 <span class="token keyword">func</span> <span class="token function-definition function">process</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
     <span class="token keyword">do</span> <span class="token punctuation">{</span>
-        <span class="token keyword">try</span> <span class="token function">callCat</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
-    <span class="token punctuation">}</span> <span class="token keyword">catch</span> <span class="token punctuation">.</span>sleeps <span class="token punctuation">{</span>
-        <span class="token comment">// Le compilateur sait que l'erreur est .sleeps</span>
-        <span class="token function">print</span><span class="token punctuation">(</span><span class="token string-literal"><span class="token string">"Le chat dort"</span></span><span class="token punctuation">)</span>
-    <span class="token punctuation">}</span> <span class="token keyword">catch</span> <span class="token punctuation">.</span>sitsAtATree <span class="token punctuation">{</span>
-        <span class="token function">print</span><span class="token punctuation">(</span><span class="token string-literal"><span class="token string">"Le chat est sur l'arbre"</span></span><span class="token punctuation">)</span>
+        <span class="token keyword">let</span> data <span class="token operator">=</span> <span class="token keyword">try</span> <span class="token function">fetchData</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+        <span class="token function">print</span><span class="token punctuation">(</span>data<span class="token punctuation">)</span>
+    <span class="token punctuation">}</span> <span class="token keyword">catch</span> <span class="token punctuation">{</span>
+        <span class="token comment">// Le compilateur sait que 'error' est de type 'DatabaseError'</span>
+        <span class="token comment">// On peut utiliser le pattern matching directement</span>
+        <span class="token keyword">switch</span> error <span class="token punctuation">{</span>
+        <span class="token keyword">case</span> <span class="token punctuation">.</span>connectionLost<span class="token punctuation">:</span>
+            <span class="token function">print</span><span class="token punctuation">(</span><span class="token string-literal"><span class="token string">"Connexion perdue"</span></span><span class="token punctuation">)</span>
+        <span class="token keyword">case</span> <span class="token punctuation">.</span>queryFailed<span class="token punctuation">:</span>
+            <span class="token function">print</span><span class="token punctuation">(</span><span class="token string-literal"><span class="token string">"Requête échouée"</span></span><span class="token punctuation">)</span>
+        <span class="token punctuation">}</span>
     <span class="token punctuation">}</span>
-    <span class="token comment">// Le compilateur peut vérifier l'exhaustivité ici</span>
 <span class="token punctuation">}</span>
 </code></pre>
-<p>La syntaxe <code>throws(CatError)</code> explicite le type d'erreur. Cela permet au compilateur d'inférer le type de l'erreur dans le bloc <code>catch</code>, permettant une gestion exhaustive (par pattern matching) sans nécessiter de cast manuel, tout en garantissant que la fonction ne peut pas lever une erreur d'un autre type.</p>
+<p>La syntaxe <code>throws(DatabaseError)</code> permet d'informer le compilateur du type exact de l'erreur. Cela élimine le besoin de cast et permet une gestion exhaustive des erreurs. La proposition résout l'ambiguïté du type <code>any Error</code> en apportant de la clarté sur les contrats d'interface.</p>
+<h4 id="utilisation-avec-les-fonctions-g%C3%A9n%C3%A9riques-et-rethrows" tabindex="-1"><a href="#utilisation-avec-les-fonctions-g%C3%A9n%C3%A9riques-et-rethrows" class="header-anchor">Utilisation avec les fonctions génériques et rethrows</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">extension</span> <span class="token class-name">Array</span> <span class="token punctuation">{</span>
+    <span class="token comment">// Utilisation de typed throws dans une fonction générique</span>
+    <span class="token keyword">func</span> <span class="token function-definition function">mapTyped</span><span class="token operator">&lt;</span><span class="token class-name">U</span><span class="token punctuation">,</span> <span class="token class-name">E</span><span class="token punctuation">:</span> <span class="token class-name">Error</span><span class="token operator">&gt;</span><span class="token punctuation">(</span>body<span class="token punctuation">:</span> <span class="token punctuation">(</span><span class="token class-name">Element</span><span class="token punctuation">)</span> <span class="token keyword">throws</span><span class="token punctuation">(</span><span class="token class-name">E</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">U</span><span class="token punctuation">)</span> <span class="token keyword">throws</span><span class="token punctuation">(</span><span class="token class-name">E</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token punctuation">[</span><span class="token class-name">U</span><span class="token punctuation">]</span> <span class="token punctuation">{</span>
+        <span class="token keyword">var</span> result<span class="token punctuation">:</span> <span class="token punctuation">[</span><span class="token class-name">U</span><span class="token punctuation">]</span> <span class="token operator">=</span> <span class="token punctuation">[</span><span class="token punctuation">]</span>
+        <span class="token keyword">for</span> element <span class="token keyword">in</span> <span class="token keyword">self</span> <span class="token punctuation">{</span>
+            result<span class="token punctuation">.</span><span class="token function">append</span><span class="token punctuation">(</span><span class="token keyword">try</span> <span class="token function">body</span><span class="token punctuation">(</span>element<span class="token punctuation">)</span><span class="token punctuation">)</span>
+        <span class="token punctuation">}</span>
+        <span class="token keyword">return</span> result
+    <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">enum</span> <span class="token class-name">MapError</span><span class="token punctuation">:</span> <span class="token class-name">Error</span> <span class="token punctuation">{</span>
+    <span class="token keyword">case</span> invalidElement
+<span class="token punctuation">}</span>
+
+<span class="token keyword">let</span> numbers <span class="token operator">=</span> <span class="token punctuation">[</span><span class="token number">1</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">,</span> <span class="token number">3</span><span class="token punctuation">]</span>
+<span class="token keyword">do</span> <span class="token punctuation">{</span>
+    <span class="token comment">// Le type d'erreur E est inféré à MapError</span>
+    <span class="token keyword">let</span> doubled <span class="token operator">=</span> <span class="token keyword">try</span> numbers<span class="token punctuation">.</span>mapTyped <span class="token punctuation">{</span> x <span class="token keyword">in</span>
+        <span class="token keyword">if</span> x <span class="token operator">&gt;</span> <span class="token number">2</span> <span class="token punctuation">{</span> <span class="token keyword">throw</span> <span class="token class-name">MapError</span><span class="token punctuation">.</span>invalidElement <span class="token punctuation">}</span>
+        <span class="token keyword">return</span> x <span class="token operator">*</span> <span class="token number">2</span>
+    <span class="token punctuation">}</span>
+    <span class="token function">print</span><span class="token punctuation">(</span>doubled<span class="token punctuation">)</span>
+<span class="token punctuation">}</span> <span class="token keyword">catch</span> <span class="token punctuation">{</span>
+    <span class="token comment">// 'error' est de type MapError</span>
+    <span class="token function">print</span><span class="token punctuation">(</span><span class="token string-literal"><span class="token string">"Erreur de mapping: </span><span class="token interpolation-punctuation punctuation">\(</span><span class="token interpolation">error</span><span class="token interpolation-punctuation punctuation">)</span><span class="token string">"</span></span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Dans le modèle précédent, les fonctions utilisant <code>rethrows</code> perdaient la précision du type d'erreur lors de la propagation. Avec <code>typed throws</code>, une fonction générique peut capturer le type d'erreur <code>E</code> de la closure et le propager de manière stricte, garantissant que le type d'erreur est préservé tout au long de la chaîne d'appel.</p>
 
   </div>
 </article>

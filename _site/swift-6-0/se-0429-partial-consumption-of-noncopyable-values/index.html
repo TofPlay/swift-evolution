@@ -121,14 +121,25 @@
 <h2 id="g%C3%A9n%C3%A9r%C3%A9-avec" tabindex="-1"><a href="#g%C3%A9n%C3%A9r%C3%A9-avec" class="header-anchor">Généré avec</a></h2>
 <p>LM Studio/Gemma 4</p>
 <h2 id="disponible-%C3%A0-partir-de" tabindex="-1"><a href="#disponible-%C3%A0-partir-de" class="header-anchor">Disponible à partir de</a></h2>
-<p>Swift 6.0</p>
+<p>Swift 6</p>
 <h2 id="lien" tabindex="-1"><a href="#lien" class="header-anchor">Lien</a></h2>
 <p><a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0429-partial-consumption.md">SE-0429 - Partial consumption of noncopyable values</a></p>
 <h2 id="r%C3%A9sum%C3%A9" tabindex="-1"><a href="#r%C3%A9sum%C3%A9" class="header-anchor">Résumé</a></h2>
-<p>La proposition introduit la possibilité de consommer individuellement les membres noncopyables d'un agrégat (comme une <code>struct</code>) au lieu de devoir consommer l'objet entier d'un seul coup. Cette fonctionnalité est applicable si l'agrégat est défini dans le module actuel ou si elle est marquée <code>@frozen</code>. La proposition permet également la consommation partielle des membres au sein d'un <code>deinit</code>. Le mécanisme garantit que chaque membre noncopyable n'est consommé qu'une seule fois sur chaque chemin d'exécution, tout en différant la destruction des membres non consommés jusqu'à la fin de la portée.</p>
+<p>La proposition SE-0429 introduit la possibilité de consommer partiellement les membres d'un <code>struct</code> ou d'une <code>enum</code> de type <code>~Copyable</code>. Cela permet d'accéder aux propriétés individuelles d'un agrégat sans avoir à consommer l'intégralité de l'instance en une seule fois, sous certaines conditions de visibilité et de structure.</p>
+<h2 id="r%C3%A9sum%C3%A9-technique" tabindex="-1"><a href="#r%C3%A9sum%C3%A9-technique" class="header-anchor">Résumé technique</a></h2>
+<p>Le mécanisme repose sur l'assouplissement de la règle de consommation unique pour les agrégats <code>~Copyable</code>. Les points clés sont :</p>
+<ul>
+<li><strong>Consommation par membre</strong> : Pour les agrégats définis dans le module courant ou marqués <code>@frozen</code>, il est possible de consommer chaque <code>member</code> individuellement.</li>
+<li><strong>Contraintes de visibilité</strong> : Les types importés d'autres modules ne permettent la consommation partielle que s'ils sont explicitement marqués <code>@frozen</code>.</li>
+<li><strong>Gestion de la durée de vie</strong> : Si un membre n'est pas consommé sur un chemin d'exécution, sa destruction est reportée à la fin de la portée de l'agrégat.</li>
+<li><strong>Consommation explicite</strong> : Le mot-clé <code>consume</code> permet de déclencher la destruction d'un membre spécifique pour contrôler l'ordre de fin de vie.</li>
+<li><strong>Cas des <code>deinit</code></strong> : La consommation partielle est autorisée au sein même du <code>deinit</code> d'un type <code>~Copyable</code> pour permettre la destruction séquentielle des ressources.</li>
+</ul>
 <h2 id="exemple" tabindex="-1"><a href="#exemple" class="header-anchor">Exemple</a></h2>
 <h3 id="avant-se-0429" tabindex="-1"><a href="#avant-se-0429" class="header-anchor">Avant SE-0429</a></h3>
-<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">struct</span> <span class="token class-name">Unique</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">struct</span> <span class="token class-name">Unique</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span>
+    <span class="token keyword">let</span> id<span class="token punctuation">:</span> <span class="token class-name">Int</span>
+<span class="token punctuation">}</span>
 
 <span class="token keyword">struct</span> <span class="token class-name">Pair</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span>
     <span class="token keyword">let</span> first<span class="token punctuation">:</span> <span class="token class-name">Unique</span>
@@ -137,14 +148,17 @@
 
 <span class="token keyword">extension</span> <span class="token class-name">Pair</span> <span class="token punctuation">{</span>
     consuming <span class="token keyword">func</span> <span class="token function-definition function">swap</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Pair</span> <span class="token punctuation">{</span>
-        <span class="token comment">// Erreur : impossible de consommer 'self' partiellement</span>
+        <span class="token comment">// Erreur : impossible de consommer partiellement 'self'</span>
         <span class="token keyword">return</span> <span class="token class-name">Pair</span><span class="token punctuation">(</span>first<span class="token punctuation">:</span> second<span class="token punctuation">,</span> second<span class="token punctuation">:</span> first<span class="token punctuation">)</span>
     <span class="token punctuation">}</span>
 <span class="token punctuation">}</span>
 </code></pre>
-<p>La contrainte actuelle impose qu'un type noncopyable soit consommé intégralement. Lorsqu'un type est un agrégat contenant plusieurs membres noncopyables, le développeur est obligé de consommer l'objet complet en une seule opération, ce qui empêche de manipuler ou d'inverser l'ordre des membres individuellement.</p>
+<p>La contrainte actuelle impose qu'un type <code>~Copyable</code> soit consommé dans sa totalité. Tenter d'extraire un membre pour le passer à une fonction <code>consuming</code> est interdit car cela invaliderait l'intégrité de l'agrégat <code>self</code>.</p>
 <h3 id="apr%C3%A8s-se-0429" tabindex="-1"><a href="#apr%C3%A8s-se-0429" class="header-anchor">Après SE-0429</a></h3>
-<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">struct</span> <span class="token class-name">Unique</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+<h4 id="consommation-partielle-d'agr%C3%A9gats-locaux" tabindex="-1"><a href="#consommation-partielle-d'agr%C3%A9gats-locaux" class="header-anchor">Consommation partielle d'agrégats locaux</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">struct</span> <span class="token class-name">Unique</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span>
+    <span class="token keyword">let</span> id<span class="token punctuation">:</span> <span class="token class-name">Int</span>
+<span class="token punctuation">}</span>
 
 <span class="token keyword">struct</span> <span class="token class-name">Pair</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span>
     <span class="token keyword">let</span> first<span class="token punctuation">:</span> <span class="token class-name">Unique</span>
@@ -153,25 +167,60 @@
 
 <span class="token keyword">extension</span> <span class="token class-name">Pair</span> <span class="token punctuation">{</span>
     consuming <span class="token keyword">func</span> <span class="token function-definition function">swap</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Pair</span> <span class="token punctuation">{</span>
-        <span class="token comment">// La consommation partielle est désormais autorisée</span>
-        <span class="token comment">// pour les membres si le type est défini dans le module</span>
+        <span class="token comment">// Autorisé : chaque membre est consommé individuellement</span>
         <span class="token keyword">return</span> <span class="token class-name">Pair</span><span class="token punctuation">(</span>first<span class="token punctuation">:</span> second<span class="token punctuation">,</span> second<span class="token punctuation">:</span> first<span class="token punctuation">)</span>
     <span class="token punctuation">}</span>
-    
-    consuming <span class="token keyword">func</span> <span class="token function-definition function">passUniques</span><span class="token punctuation">(</span><span class="token omit keyword">_</span> forward<span class="token punctuation">:</span> <span class="token class-name">Bool</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">func</span> <span class="token function-definition function">process</span><span class="token punctuation">(</span><span class="token omit keyword">_</span> u<span class="token punctuation">:</span> consuming <span class="token class-name">Unique</span><span class="token punctuation">)</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+
+<span class="token keyword">extension</span> <span class="token class-name">Pair</span> <span class="token punctuation">{</span>
+    consuming <span class="token keyword">func</span> <span class="token function-definition function">passUniques</span><span class="token punctuation">(</span>forward<span class="token punctuation">:</span> <span class="token class-name">Bool</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
         <span class="token keyword">if</span> forward <span class="token punctuation">{</span>
-            <span class="token function">takeUnique</span><span class="token punctuation">(</span>first<span class="token punctuation">)</span>
-            <span class="token function">takeUnique</span><span class="token punctuation">(</span>second<span class="token punctuation">)</span>
+            <span class="token function">process</span><span class="token punctuation">(</span>first<span class="token punctuation">)</span>
+            <span class="token function">process</span><span class="token punctuation">(</span>second<span class="token punctuation">)</span>
         <span class="token punctuation">}</span> <span class="token keyword">else</span> <span class="token punctuation">{</span>
-            <span class="token function">takeUnique</span><span class="token punctuation">(</span>second<span class="token punctuation">)</span>
-            <span class="token function">takeUnique</span><span class="token punctuation">(</span>first<span class="token punctuation">)</span>
+            <span class="token function">process</span><span class="token punctuation">(</span>second<span class="token punctuation">)</span>
+            <span class="token function">process</span><span class="token punctuation">(</span>first<span class="token punctuation">)</span>
         <span class="token punctuation">}</span>
     <span class="token punctuation">}</span>
 <span class="token punctuation">}</span>
-
-<span class="token keyword">func</span> <span class="token function-definition function">takeUnique</span><span class="token punctuation">(</span><span class="token omit keyword">_</span> elt<span class="token punctuation">:</span> consuming <span class="token class-name">Unique</span><span class="token punctuation">)</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
 </code></pre>
-<p>La proposition autorise la consommation membre par membre. Le langage vérifie désormais que chaque membre noncopyable est consommé au maximum une fois par chemin d'exécution. Cela permet d'utiliser des types noncopyables de manière beaucoup plus flexible, de façon similaire aux types <code>copyable</code> classiques, tout en respectant les règles de sécurité de la gestion de la mémoire.</p>
+<p>Cette fonctionnalité permet de manipuler les composants d'un type non-copiable sans détruire l'objet parent d'un bloc. La proposition permet de traiter chaque <code>property</code> comme une entité capable d'être consommée de manière autonome si le type appartient au module local.</p>
+<h4 id="utilisation-du-mot-cl%C3%A9-consume" tabindex="-1"><a href="#utilisation-du-mot-cl%C3%A9-consume" class="header-anchor">Utilisation du mot-clé <code>consume</code></a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">extension</span> <span class="token class-name">Pair</span> <span class="token punctuation">{</span>
+    consuming <span class="token keyword">func</span> <span class="token function-definition function">manualOrder</span><span class="token punctuation">(</span><span class="token omit keyword">_</span> front<span class="token punctuation">:</span> <span class="token class-name">Bool</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+        <span class="token keyword">if</span> front <span class="token punctuation">{</span>
+            <span class="token function">process</span><span class="token punctuation">(</span>first<span class="token punctuation">)</span>
+        <span class="token punctuation">}</span> <span class="token keyword">else</span> <span class="token punctuation">{</span>
+            <span class="token comment">// Utilisation de 'consume' pour forcer la destruction immédiate</span>
+            <span class="token omit keyword">_</span> <span class="token operator">=</span> consume first
+            <span class="token function">process</span><span class="token punctuation">(</span>second<span class="token punctuation">)</span>
+        <span class="token punctuation">}</span>
+    <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Le mot-clé <code>consume</code> permet de lever l'extension automatique de la durée de vie. Cela permet au développeur de définir précisément quand un membre doit être consommé par rapport aux autres membres de l'agrégat.</p>
+<h4 id="consommation-au-sein-du-deinit" tabindex="-1"><a href="#consommation-au-sein-du-deinit" class="header-anchor">Consommation au sein du <code>deinit</code></a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">struct</span> <span class="token class-name">Resource</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span>
+    <span class="token keyword">let</span> id<span class="token punctuation">:</span> <span class="token class-name">Int</span>
+    <span class="token keyword">deinit</span> <span class="token punctuation">{</span> <span class="token function">print</span><span class="token punctuation">(</span><span class="token string-literal"><span class="token string">"Destruction </span><span class="token interpolation-punctuation punctuation">\(</span><span class="token interpolation">id</span><span class="token interpolation-punctuation punctuation">)</span><span class="token string">"</span></span><span class="token punctuation">)</span> <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">struct</span> <span class="token class-name">Container</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span>
+    <span class="token keyword">let</span> r1<span class="token punctuation">:</span> <span class="token class-name">Resource</span>
+    <span class="token keyword">let</span> r2<span class="token punctuation">:</span> <span class="token class-name">Resource</span>
+
+    <span class="token keyword">deinit</span> <span class="token punctuation">{</span>
+        <span class="token comment">// Autorisé : consommation partielle dans le deinit</span>
+        <span class="token function">process</span><span class="token punctuation">(</span>r1<span class="token punctuation">)</span>
+        <span class="token function">process</span><span class="token punctuation">(</span>r2<span class="token punctuation">)</span>
+    <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">func</span> <span class="token function-definition function">process</span><span class="token punctuation">(</span><span class="token omit keyword">_</span> r<span class="token punctuation">:</span> consuming <span class="token class-name">Resource</span><span class="token punctuation">)</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+</code></pre>
+<p>La proposition autorise la consommation des membres à l'intérieur du <code>deinit</code>. Cela résout le problème de la gestion des ressources où l'on doit souvent libérer des dépendances dans un ordre spécifique lors de la destruction du type.</p>
 
   </div>
 </article>

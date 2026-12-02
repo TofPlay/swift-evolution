@@ -121,58 +121,96 @@
 <h2 id="g%C3%A9n%C3%A9r%C3%A9-avec" tabindex="-1"><a href="#g%C3%A9n%C3%A9r%C3%A9-avec" class="header-anchor">Généré avec</a></h2>
 <p>LM Studio/Gemma 4</p>
 <h2 id="disponible-%C3%A0-partir-de" tabindex="-1"><a href="#disponible-%C3%A0-partir-de" class="header-anchor">Disponible à partir de</a></h2>
-<p>Swift 6.0</p>
+<p>Swift 6</p>
 <h2 id="lien" tabindex="-1"><a href="#lien" class="header-anchor">Lien</a></h2>
 <p><a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0432-noncopyable-switch.md">SE-0432 - Borrowing and consuming pattern matching for noncopyable types</a></p>
 <h2 id="r%C3%A9sum%C3%A9" tabindex="-1"><a href="#r%C3%A9sum%C3%A9" class="header-anchor">Résumé</a></h2>
-<p>Cette proposition étend les capacités de l'instruction <code>switch</code> pour les types noncopiables (<code>~Copyable</code>), introduisant la possibilité d'effectuer des correspondances de motifs par emprunt (<strong>borrowing</strong>) au lieu de l'obligation systématique de consommation (<strong>consuming</strong>).</p>
-<p>Auparavant, l'utilisation de <code>switch</code> sur un type noncopiable forçait la consommation de la valeur, rendant l'accès aux valeurs associées des énumérations noncopiables destructif et empêchant toute utilisation ultérieure de la variable originale. La proposition introduit une déduction automatique de la propriété (ownership) :</p>
+<p>Le langage Swift introduit une flexibilité accrue pour la manipulation des types noncopiables (<code>~Copyable</code>) lors de l'utilisation de l'instruction <code>switch</code>. La proposition SE-0432 permet de passer d'un modèle exclusivement restrictif, où tout <code>switch</code> sur un type noncopiable devait consommer le sujet, à un modèle plus nuancé incluant l'emprunt (<code>borrowing</code>). Le comportement de l'instruction est désormais déduit de la nature du sujet et des patterns utilisés.</p>
+<p>La proposition introduit trois modes d'ownership pour les opérations de matching :</p>
 <ul>
-<li>Si le sujet est une variable stockée (et non utilisé avec <code>consume</code>), le <code>switch</code> est considéré comme un emprunt (<strong>borrowing</strong>), permettant de maintenir la valeur en vie après le bloc.</li>
-<li>Si le sujet est une valeur temporaire, le <code>switch</code> reste une consommation (<strong>consuming</strong>).</li>
+<li><strong>copying</strong> : Le sujet est copié (pour les types <code>Copyable</code>).</li>
+<li><strong>borrowing</strong> : Le sujet est emprunté pour la durée du bloc <code>switch</code>.</li>
+<li><strong>consuming</strong> : Le sujet est consommé par l'opération.</li>
 </ul>
-<p>Cette évolution permet également l'utilisation de <code>deinit</code> dans les énumérations noncopiables, car le typage peut désormais être inspecté sans détruire la structure de la donnée.</p>
+<p>Le mécanisme repose sur une évaluation hiérarchique : le compilateur détermine si le <code>switch</code> doit emprunter ou consommer le sujet en fonction de si l'expression de base est une variable stockée ou une valeur temporaire, tout en respectant la restriction fondamentale qu'un type noncopiable ne peut pas être consommé tant que le matching n'est pas finalisé.</p>
 <h2 id="exemple" tabindex="-1"><a href="#exemple" class="header-anchor">Exemple</a></h2>
 <h3 id="avant-se-0432" tabindex="-1"><a href="#avant-se-0432" class="header-anchor">Avant SE-0432</a></h3>
-<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">enum</span> <span class="token class-name">NoncopyableEnum</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span>
-    <span class="token keyword">case</span> <span class="token function">success</span><span class="token punctuation">(</span><span class="token class-name">Int</span><span class="token punctuation">)</span>
-    <span class="token keyword">case</span> <span class="token function">failure</span><span class="token punctuation">(</span><span class="token class-name">String</span><span class="token punctuation">)</span>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">struct</span> <span class="token constant">NC</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+
+<span class="token keyword">enum</span> <span class="token class-name">NoncopyableEnum</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span>
+    <span class="token keyword">case</span> <span class="token function">copyable</span><span class="token punctuation">(</span><span class="token class-name">Int</span><span class="token punctuation">)</span>
+    <span class="token keyword">case</span> <span class="token function">noncopyable</span><span class="token punctuation">(</span><span class="token constant">NC</span><span class="token punctuation">)</span>
 <span class="token punctuation">}</span>
 
-<span class="token keyword">let</span> status<span class="token punctuation">:</span> <span class="token class-name">NoncopyableEnum</span> <span class="token operator">=</span> <span class="token punctuation">.</span><span class="token function">success</span><span class="token punctuation">(</span><span class="token number">42</span><span class="token punctuation">)</span>
+<span class="token keyword">let</span> value <span class="token operator">=</span> <span class="token class-name">NoncopyableEnum</span><span class="token punctuation">.</span><span class="token function">copyable</span><span class="token punctuation">(</span><span class="token number">42</span><span class="token punctuation">)</span>
 
-<span class="token comment">// Erreur : 'status' est consommé par le switch</span>
-<span class="token keyword">switch</span> status <span class="token punctuation">{</span>
-<span class="token keyword">case</span> <span class="token punctuation">.</span><span class="token function">success</span><span class="token punctuation">(</span><span class="token keyword">let</span> val<span class="token punctuation">)</span><span class="token punctuation">:</span>
-    <span class="token function">print</span><span class="token punctuation">(</span>val<span class="token punctuation">)</span>
-<span class="token keyword">case</span> <span class="token punctuation">.</span><span class="token function">failure</span><span class="token punctuation">(</span><span class="token keyword">let</span> err<span class="token punctuation">)</span><span class="token punctuation">:</span>
-    <span class="token function">print</span><span class="token punctuation">(</span>err<span class="token punctuation">)</span>
+<span class="token comment">// Le sujet est consommé, rendant la variable inutilisable après le switch</span>
+<span class="token keyword">switch</span> value <span class="token punctuation">{</span>
+<span class="token keyword">case</span> <span class="token punctuation">.</span><span class="token function">copyable</span><span class="token punctuation">(</span><span class="token keyword">let</span> x<span class="token punctuation">)</span><span class="token punctuation">:</span>
+    <span class="token function">print</span><span class="token punctuation">(</span>x<span class="token punctuation">)</span>
+<span class="token keyword">case</span> <span class="token punctuation">.</span><span class="token function">noncopyable</span><span class="token punctuation">(</span><span class="token keyword">let</span> x<span class="token punctuation">)</span><span class="token punctuation">:</span>
+    <span class="token function">print</span><span class="token punctuation">(</span><span class="token string-literal"><span class="token string">"Noncopyable"</span></span><span class="token punctuation">)</span>
 <span class="token punctuation">}</span>
-
-<span class="token comment">// 'status' n'est plus accessible ici car il a été consommé</span>
-<span class="token function">print</span><span class="token punctuation">(</span><span class="token string-literal"><span class="token string">"Fin du test"</span></span><span class="token punctuation">)</span>
 </code></pre>
-<p>L'instruction <code>switch</code> sur un type noncopiable était obligatoirement destructrice. Une fois le motif trouvé et la valeur extraite, l'instance originale était consommée, rendant toute utilisation ultérieure de la variable impossible.</p>
+<p>La limitation réside dans l'obligation de consommer le sujet. Pour les types noncopiables, le <code>switch</code> est considéré comme une opération <code>consuming</code> par défaut, ce qui signifie qu'une fois le <code>switch</code> exécuté, la valeur est détruite ou déplacée, empêchant toute réutilisation de la variable source. Cela limite l'expressivité, notamment pour les <code>enum</code> dont l'accès aux <code>associated values</code> passe nécessairement par un <code>switch</code>.</p>
 <h3 id="apr%C3%A8s-se-0432" tabindex="-1"><a href="#apr%C3%A8s-se-0432" class="header-anchor">Après SE-0432</a></h3>
-<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">enum</span> <span class="token class-name">NoncopyableEnum</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span>
-    <span class="token keyword">case</span> <span class="token function">success</span><span class="token punctuation">(</span><span class="token class-name">Int</span><span class="token punctuation">)</span>
-    <span class="token keyword">case</span> <span class="token function">failure</span><span class="token punctuation">(</span><span class="token class-name">String</span><span class="token punctuation">)</span>
+<h4 id="d%C3%A9duction-automatique-de-l'ownership" tabindex="-1"><a href="#d%C3%A9duction-automatique-de-l'ownership" class="header-anchor">Déduction automatique de l'ownership</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">struct</span> <span class="token constant">NC</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+
+<span class="token keyword">enum</span> <span class="token class-name">NoncopyableEnum</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span>
+    <span class="token keyword">case</span> <span class="token function">copyable</span><span class="token punctuation">(</span><span class="token class-name">Int</span><span class="token punctuation">)</span>
+    <span class="token keyword">case</span> <span class="token function">noncopyable</span><span class="token punctuation">(</span><span class="token constant">NC</span><span class="token punctuation">)</span>
 <span class="token punctuation">}</span>
 
-<span class="token keyword">let</span> status<span class="token punctuation">:</span> <span class="token class-name">NoncopyableEnum</span> <span class="token operator">=</span> <span class="token punctuation">.</span><span class="token function">success</span><span class="token punctuation">(</span><span class="token number">42</span><span class="token punctuation">)</span>
+<span class="token keyword">var</span> foo<span class="token punctuation">:</span> <span class="token class-name">NoncopyableEnum</span> <span class="token operator">=</span> <span class="token punctuation">.</span><span class="token function">copyable</span><span class="token punctuation">(</span><span class="token number">42</span><span class="token punctuation">)</span>
 
-<span class="token comment">// Le switch emprunte 'status' car c'est une variable stockée</span>
-<span class="token keyword">switch</span> status <span class="token punctuation">{</span>
-<span class="token keyword">case</span> <span class="token punctuation">.</span><span class="token function">success</span><span class="token punctuation">(</span><span class="token keyword">let</span> val<span class="token punctuation">)</span><span class="token punctuation">:</span>
-    <span class="token function">print</span><span class="token punctuation">(</span>val<span class="token punctuation">)</span>
-<span class="token keyword">case</span> <span class="token punctuation">.</span><span class="token function">failure</span><span class="token punctuation">(</span><span class="token keyword">let</span> err<span class="token punctuation">)</span><span class="token punctuation">:</span>
-    <span class="token function">print</span><span class="token punctuation">(</span>err<span class="token punctuation">)</span>
+<span class="token comment">// Le sujet est une variable stockée, le switch est en mode borrowing par défaut</span>
+<span class="token keyword">switch</span> foo <span class="token punctuation">{</span>
+<span class="token keyword">case</span> <span class="token punctuation">.</span><span class="token function">copyable</span><span class="token punctuation">(</span><span class="token keyword">let</span> x<span class="token punctuation">)</span><span class="token punctuation">:</span>
+    <span class="token function">print</span><span class="token punctuation">(</span>x<span class="token punctuation">)</span>
+<span class="token keyword">case</span> <span class="token punctuation">.</span><span class="token function">noncopyable</span><span class="token punctuation">(</span><span class="token keyword">let</span> x<span class="token punctuation">)</span><span class="token punctuation">:</span>
+    <span class="token function">print</span><span class="token punctuation">(</span><span class="token string-literal"><span class="token string">"Noncopyable"</span></span><span class="token punctuation">)</span>
 <span class="token punctuation">}</span>
 
-<span class="token comment">// 'status' est toujours valide et utilisable</span>
-<span class="token function">print</span><span class="token punctuation">(</span><span class="token string-literal"><span class="token string">"Fin du test avec statut :"</span></span><span class="token punctuation">,</span> status<span class="token punctuation">)</span>
+<span class="token comment">// La variable foo est toujours valide et accessible ici</span>
+<span class="token function">print</span><span class="token punctuation">(</span><span class="token string-literal"><span class="token string">"Accessing foo again"</span></span><span class="token punctuation">)</span>
 </code></pre>
-<p>Le <code>switch</code> est désormais capable de "prêter" la valeur. Le motif extrait est lié par un emprunt, ce qui préserve l'intégrité et la durée de vie de l'objet original, permettant son utilisation après le bloc de contrôle.</p>
+<p>Le comportement de l'instruction <code>switch</code> est désormais déduit de la source. Si le sujet est une variable stockée ou une propriété, le mode par défaut est <code>borrowing</code>. Cela permet d'accéder aux membres d'un <code>enum</code> noncopiable sans détruire l'instance originale.</p>
+<h4 id="distinction-entre-sujet-temporaire-et-variable-stock%C3%A9e" tabindex="-1"><a href="#distinction-entre-sujet-temporaire-et-variable-stock%C3%A9e" class="header-anchor">Distinction entre sujet temporaire et variable stockée</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">func</span> <span class="token function-definition function">bar</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">NoncopyableEnum</span> <span class="token punctuation">{</span>
+    <span class="token keyword">return</span> <span class="token punctuation">.</span><span class="token function">copyable</span><span class="token punctuation">(</span><span class="token number">10</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+
+<span class="token comment">// Le sujet est un retour de fonction (temp), le switch est en mode consuming</span>
+<span class="token keyword">switch</span> <span class="token function">bar</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+<span class="token keyword">case</span> <span class="token punctuation">.</span><span class="token function">copyable</span><span class="token punctuation">(</span><span class="token keyword">let</span> x<span class="token punctuation">)</span><span class="token punctuation">:</span>
+    <span class="token function">print</span><span class="token punctuation">(</span>x<span class="token punctuation">)</span>
+<span class="token keyword">case</span> <span class="token punctuation">.</span><span class="token function">noncopyable</span><span class="token punctuation">(</span><span class="token keyword">let</span> x<span class="token punctuation">)</span><span class="token punctuation">:</span>
+    <span class="token function">print</span><span class="token punctuation">(</span><span class="token string-literal"><span class="token string">"Noncopyable"</span></span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Lorsqu'une expression ne fait pas référence à un stockage (comme un retour de fonction), le mode par défaut est <code>consuming</code>. La proposition résout la complexité en automatisant la décision : le développeur n'a pas besoin de spécifier explicitement l'ownership pour chaque <code>switch</code> sur des variables, car le compilateur comprend que l'emprunt est l'intention logique pour un stockage existant.</p>
+<h4 id="restrictions-sur-les-clauses-where-et-les-op%C3%A9rateurs-de-matching" tabindex="-1"><a href="#restrictions-sur-les-clauses-where-et-les-op%C3%A9rateurs-de-matching" class="header-anchor">Restrictions sur les clauses where et les opérateurs de matching</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">extension</span> <span class="token constant">NC</span> <span class="token punctuation">{</span>
+    <span class="token keyword">func</span> <span class="token function-definition function">isValid</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Bool</span> <span class="token punctuation">{</span> <span class="token boolean">true</span> <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">let</span> x<span class="token punctuation">:</span> <span class="token class-name">NoncopyableEnum</span> <span class="token operator">=</span> <span class="token punctuation">.</span><span class="token function">noncopyable</span><span class="token punctuation">(</span><span class="token function">NC</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Erreur : impossible de consommer une valeur dans une clause where</span>
+<span class="token comment">// car le matching n'est pas encore finalisé</span>
+<span class="token comment">// switch consume x {</span>
+<span class="token comment">// case .noncopyable(let y) where y.isValid(): </span>
+<span class="token comment">//    print("Valid")</span>
+<span class="token comment">// }</span>
+
+<span class="token comment">// Correct : le matching est effectué, puis le contenu est consommé dans le corps du case</span>
+<span class="token keyword">switch</span> x <span class="token punctuation">{</span>
+<span class="token keyword">case</span> <span class="token punctuation">.</span><span class="token function">noncopyable</span><span class="token punctuation">(</span><span class="token keyword">let</span> y<span class="token punctuation">)</span><span class="token punctuation">:</span>
+    <span class="token omit keyword">_</span> <span class="token operator">=</span> y <span class="token comment">// Utilisation par borrowing</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>La proposition interdit la consommation de valeurs dans les clauses <code>where</code> ou via des opérateurs de matching (<code>~=</code>) qui consomment le sujet. Cette restriction est cruciale car, pour les types noncopiables, le compilateur doit pouvoir annuler le processus de matching si un pattern ne correspond pas. Si une valeur était consommée durant une tentative de matching échouée, l'état du programme deviendrait invalide.</p>
 
   </div>
 </article>

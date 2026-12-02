@@ -121,40 +121,71 @@
 <h2 id="g%C3%A9n%C3%A9r%C3%A9-avec" tabindex="-1"><a href="#g%C3%A9n%C3%A9r%C3%A9-avec" class="header-anchor">Généré avec</a></h2>
 <p>LM Studio/Gemma 4</p>
 <h2 id="disponible-%C3%A0-partir-de" tabindex="-1"><a href="#disponible-%C3%A0-partir-de" class="header-anchor">Disponible à partir de</a></h2>
-<p>Swift 6.0</p>
+<p>Swift 6</p>
 <h2 id="lien" tabindex="-1"><a href="#lien" class="header-anchor">Lien</a></h2>
 <p><a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0409-access-level-on-imports.md">SE-0409 - Access-level modifiers on import declarations</a></p>
 <h2 id="r%C3%A9sum%C3%A9" tabindex="-1"><a href="#r%C3%A9sum%C3%A9" class="header-anchor">Résumé</a></h2>
-<p>La proposition introduit la possibilité d'appliquer des modificateurs d'accès (<code>public</code>, <code>package</code>, <code>internal</code>, <code>fileprivate</code>, <code>private</code>) directement sur les déclarations <code>import</code>. L'objectif est de définir la visibilité d'un module importé afin d'encadrer la portée des types qu'il apporte.</p>
-<p>Techniquement, cela fonctionne ainsi :</p>
-<ol>
-<li><strong>Limitation de visibilité :</strong> Le niveau d'accès appliqué à l'import devient la limite supérieure de visibilité pour toutes les déclarations provenant de ce module. Si un module est importé en <code>internal</code>, aucune <code>public func</code> ne pourra utiliser un type provenant de ce module dans sa signature.</li>
-<li><strong>Optimisation de la compilation :</strong> En marquant une dépendance comme <code>internal</code> ou <code>package</code>, le compilateur peut éviter de charger ces dépendances transitives lors de la compilation des clients du module, réduisant ainsi le temps de build et limitant l'exposition des détails d'implémentation.</li>
-<li><strong>Gestion par défaut :</strong> Dans les versions actuelles (Swift 5 et 6), un <code>import</code> sans modificateur est <code>public</code>. Un changement futur rendra l'accès <code>internal</code> par défaut.</li>
-</ol>
+<p>La proposition SE-0409 introduit la possibilité de spécifier des modificateurs d'accès sur les déclarations <code>import</code>. Cette fonctionnalité permet de contrôler la visibilité des types et des membres importés d'un module au sein du module qui effectue l'importation. En restreignant l'accès aux dépendances, le langage permet de mieux isoler les détails d'implémentation et d'optimiser les temps de compilation en évitant le chargement inutile de dépendances transitives pour les clients.</p>
+<p>Le mécanisme repose sur l'extension de la logique d'accès existante : l'accès de l'importation devient une limite supérieure pour l'accès des éléments importés. Les modificateurs supportés sont <code>public</code>, <code>package</code>, <code>internal</code>, <code>fileprivate</code> et <code>private</code> (le modificateur <code>open</code> est exclu). L'utilisation de <code>@usableFromInline</code> est également introduite pour permettre l'accès aux membres dans le code inlinable. Par défaut, dans les versions actuelles, un <code>import</code> est considéré comme <code>public</code>, mais cela deviendra <code>internal</code> dans un futur mode de langage.</p>
 <h2 id="exemple" tabindex="-1"><a href="#exemple" class="header-anchor">Exemple</a></h2>
 <h3 id="avant-se-0409" tabindex="-1"><a href="#avant-se-0409" class="header-anchor">Avant SE-0409</a></h3>
 <pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">import</span> <span class="token class-name">DatabaseAdapter</span>
 
-<span class="token comment">// Le type DatabaseAdapter.Entry est visible par tout le monde </span>
-<span class="token comment">// dès que le module est importé, sans contrôle de visibilité</span>
-<span class="token comment">// lié à l'import lui-même.</span>
-<span class="token keyword">func</span> <span class="token function-definition function">internalFunc</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">DatabaseAdapter</span><span class="token punctuation">.</span><span class="token class-name">Entry</span> <span class="token punctuation">{</span> <span class="token operator">...</span> <span class="token punctuation">}</span>
+<span class="token keyword">func</span> <span class="token function-definition function">processData</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">DatabaseAdapter</span><span class="token punctuation">.</span><span class="token class-name">Entry</span> <span class="token punctuation">{</span>
+    <span class="token comment">// Utilisation de types provenant du module importé</span>
+    <span class="token keyword">return</span> <span class="token class-name">DatabaseAdapter</span><span class="token punctuation">.</span><span class="token class-name">Entry</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
 
-<span class="token keyword">public</span> <span class="token keyword">func</span> <span class="token function-definition function">publicFunc</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">DatabaseAdapter</span><span class="token punctuation">.</span><span class="token class-name">Entry</span> <span class="token punctuation">{</span> <span class="token operator">...</span> <span class="token punctuation">}</span>
+<span class="token keyword">public</span> <span class="token keyword">func</span> <span class="token function-definition function">publicAPI</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token comment">// Bien que DatabaseAdapter soit un détail d'implémentation,</span>
+    <span class="token comment">// il est visible par tous les clients du module actuel.</span>
+    <span class="token keyword">let</span> entry <span class="token operator">=</span> <span class="token class-name">DatabaseAdapter</span><span class="token punctuation">.</span><span class="token class-name">Entry</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
 </code></pre>
-<p>L'absence de contrôle sur l'import permet d'utiliser accidentellement des dépendances d'implémentation dans des signatures publiques, exposant ainsi des détails internes du module aux utilisateurs finaux.</p>
+<p>Le système ne permet pas de restreindre la visibilité d'un module importé. Toute dépendance importée est implicitement accessible par toutes les déclarations du module, y compris les signatures de fonctions <code>public</code>. Cela rend difficile la séparation entre les services publics et les détails d'implémentation interne, risquant d'exposer involontairement des dépendances aux utilisateurs de la bibliothèque. De plus, le compilateur doit systématiquement charger toutes les dépendances lors de la compilation des clients, même si elles ne sont utilisées que de manière interne.</p>
 <h3 id="apr%C3%A8s-se-0409" tabindex="-1"><a href="#apr%C3%A8s-se-0409" class="header-anchor">Après SE-0409</a></h3>
-<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">internal</span> <span class="token keyword">import</span> <span class="token class-name">DatabaseAdapter</span>
+<h4 id="contr%C3%B4le-de-la-visibilit%C3%A9-via-les-modificateurs-d'acc%C3%A8s" tabindex="-1"><a href="#contr%C3%B4le-de-la-visibilit%C3%A9-via-les-modificateurs-d'acc%C3%A8s" class="header-anchor">Contrôle de la visibilité via les modificateurs d'accès</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token comment">// La dépendance est limitée à l'usage interne du module</span>
+<span class="token keyword">internal</span> <span class="token keyword">import</span> <span class="token class-name">DatabaseAdapter</span>
 
-<span class="token comment">// Ok : La fonction est internal, elle peut utiliser un type internal</span>
-<span class="token keyword">internal</span> <span class="token keyword">func</span> <span class="token function-definition function">internalFunc</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">DatabaseAdapter</span><span class="token punctuation">.</span><span class="token class-name">Entry</span> <span class="token punctuation">{</span> <span class="token operator">...</span> <span class="token punctuation">}</span>
+<span class="token comment">// La dépendance est limitée au package</span>
+package <span class="token keyword">import</span> <span class="token class-name">PackageDependency</span>
 
-<span class="token comment">// Erreur : La signature est public, mais utilise un type </span>
-<span class="token comment">// dont l'import est restreint à internal</span>
-<span class="token keyword">public</span> <span class="token keyword">func</span> <span class="token function-definition function">publicFunc</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">DatabaseAdapter</span><span class="token punctuation">.</span><span class="token class-name">Entry</span> <span class="token punctuation">{</span> <span class="token operator">...</span> <span class="token punctuation">}</span>
+<span class="token comment">// La dépendance est limitée au fichier source</span>
+<span class="token keyword">private</span> <span class="token keyword">import</span> <span class="token class-name">LocalUtility</span>
+
+<span class="token keyword">internal</span> <span class="token keyword">func</span> <span class="token function-definition function">internalFunc</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">DatabaseAdapter</span><span class="token punctuation">.</span><span class="token class-name">Entry</span> <span class="token punctuation">{</span>
+    <span class="token comment">// OK : L'accès est autorisé car la fonction est internal</span>
+    <span class="token keyword">return</span> <span class="token class-name">DatabaseAdapter</span><span class="token punctuation">.</span><span class="token class-name">Entry</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">public</span> <span class="token keyword">func</span> <span class="token function-definition function">publicFunc</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">DatabaseAdapter</span><span class="token punctuation">.</span><span class="token class-name">Entry</span> <span class="token punctuation">{</span>
+    <span class="token comment">// Erreur de compilation : le type de retour est trop restrictif</span>
+    <span class="token comment">// pour une fonction publique.</span>
+    <span class="token keyword">return</span> <span class="token class-name">DatabaseAdapter</span><span class="token punctuation">.</span><span class="token class-name">Entry</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
 </code></pre>
-<p>La proposition permet de restreindre l'accès au module importé. Si l'import est marqué <code>internal</code>, le compilateur interdit l'utilisation des types de ce module dans toute déclaration dont la visibilité est supérieure à <code>internal</code>. Cela garantit que les détails d'implémentation ne "fuient" pas vers l'API publique du module.</p>
+<p>La proposition permet d'associer un niveau d'accès aux modules importés. Si un import est marqué comme <code>internal</code>, le compilateur vérifie que les membres de ce module ne sont pas utilisés dans les signatures de fonctions ayant un niveau d'accès supérieur (comme <code>public</code>). Cela garantit que les détails d'implémentation restent cachés aux clients du module.</p>
+<h4 id="utilisation-de-l'attribut-%40usablefrominline" tabindex="-1"><a href="#utilisation-de-l'attribut-%40usablefrominline" class="header-anchor">Utilisation de l'attribut @usableFromInline</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token attribute atrule">@usableFromInline</span> <span class="token keyword">internal</span> <span class="token keyword">import</span> <span class="token class-name">FastMath</span>
+
+<span class="token attribute atrule">@inlinable</span>
+<span class="token keyword">public</span> <span class="token keyword">func</span> <span class="token function-definition function">calculate</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Double</span> <span class="token punctuation">{</span>
+    <span class="token comment">// OK : Le membre est accessible car l'import est marqué @usableFromInline</span>
+    <span class="token keyword">return</span> <span class="token class-name">FastMath</span><span class="token punctuation">.</span><span class="token function">compute</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+
+<span class="token attribute atrule">@inlinable</span>
+<span class="token keyword">public</span> <span class="token keyword">func</span> <span class="token function-definition function">errorFunc</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Double</span> <span class="token punctuation">{</span>
+    <span class="token comment">// Erreur : Le membre est inaccessible dans le code inlinable</span>
+    <span class="token comment">// si l'import n'a pas l'attribut @usableFromInline</span>
+    <span class="token keyword">return</span> <span class="token class-name">InternalMath</span><span class="token punctuation">.</span><span class="token function">compute</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>L'attribut <code>@usableFromInline</code> permet de résoudre le conflit entre la restriction d'accès et la nécessité d'inliner du code. Il autorise l'utilisation des membres d'un module importé avec un accès restreint (comme <code>internal</code>) au sein de corps de fonctions marqués <code>@inlinable</code>, sans pour autant rendre ces membres publics pour les clients finaux via les signatures de fonctions.</p>
+<h4 id="optimisation-du-chargement-des-d%C3%A9pendances-transitives" tabindex="-1"><a href="#optimisation-du-chargement-des-d%C3%A9pendances-transitives" class="header-anchor">Optimisation du chargement des dépendances transitives</a></h4>
+<p>Le système utilise ces informations pour optimiser la compilation. Si une dépendance n'est importée avec aucun modificateur <code>public</code> ou <code>@usableFromInline</code>, elle peut être considérée comme une dépendance cachée pour les clients transitifs. Cela évite au compilateur de charger et de traiter les modules de dépendance lors de la compilation d'un client qui n'a pas besoin de ces informations pour l'interface publique du module.</p>
+<p>La proposition résout le problème de la "creep" des dépendances (l'accumulation incontrôlée de dépendances visibles) en permettant au développeur de définir explicitement le périmètre d'utilisation de chaque module externe, optimisant ainsi à la fois l'encapsulation logicielle et les performances de compilation.</p>
 
   </div>
 </article>

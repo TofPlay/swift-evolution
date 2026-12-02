@@ -121,47 +121,71 @@
 <h2 id="g%C3%A9n%C3%A9r%C3%A9-avec" tabindex="-1"><a href="#g%C3%A9n%C3%A9r%C3%A9-avec" class="header-anchor">Généré avec</a></h2>
 <p>LM Studio/Gemma 4</p>
 <h2 id="disponible-%C3%A0-partir-de" tabindex="-1"><a href="#disponible-%C3%A0-partir-de" class="header-anchor">Disponible à partir de</a></h2>
-<p>Swift 6.0</p>
+<p>Swift 6</p>
 <h2 id="lien" tabindex="-1"><a href="#lien" class="header-anchor">Lien</a></h2>
 <p><a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0420-inheritance-of-actor-isolation.md">SE-0420 - Inheritance of actor isolation</a></p>
 <h2 id="r%C3%A9sum%C3%A9" tabindex="-1"><a href="#r%C3%A9sum%C3%A9" class="header-anchor">Résumé</a></h2>
-<p>La proposition introduit la capacité pour les fonctions <code>async</code> d'hériter de l'isolation de l'acteur de leur appelant. Cela est réalisé via deux mécanismes principaux :</p>
+<p>La proposition SE-0420 introduit la capacité pour les fonctions <code>async</code> d'hériter dynamiquement de l'isolation de l'acteur de l'appelant. Cela permet de manipuler des types non-<code>Sendable</code> de manière sécurisée entre des contextes isolés et d'éviter des suspensions et des changements d'exécuteur (<code>actor hops</code>) inutiles.</p>
+<p>La proposition repose sur deux piliers techniques :</p>
 <ol>
-<li><strong>Paramètres isolés optionnels</strong> : Les <code>isolated parameters</code> peuvent désormais accepter un type <code>(any Actor)?</code>. Cela permet de définir une isolation dynamique qui peut être <code>nil</code> (se comportant comme une fonction <code>non-isolated</code>).</li>
-<li><strong>Expression <code>#isolation</code></strong> : Une nouvelle forme d'expression pour les arguments par défaut qui récupère automatiquement l'isolation de l'acteur du contexte appelant.</li>
+<li><strong>L'extension des <code>isolated parameters</code></strong> : Les paramètres de type <code>isolated</code> peuvent désormais être optionnels (<code>(any Actor)?</code>), permettant de représenter une isolation dynamique qui peut être nulle (non-isolée).</li>
+<li><strong>L'expression spéciale <code>#isolation</code></strong> : Une nouvelle syntaxe pour les arguments par défaut permettant de transmettre automatiquement l'isolation du contexte appelant vers le paramètre <code>isolated</code> de la fonction appelée.</li>
 </ol>
-<p>Ce mécanisme permet de maintenir la même isolation entre l'appelant et l'appelé, garantissant que les données non <code>Sendable</code> peuvent être passées et retournées sans franchir de barrière d'isolation, et en évitant des suspensions (<code>suspensions</code>) et des changements d'exécuteur (<code>executor</code>) inutiles.</p>
 <h2 id="exemple" tabindex="-1"><a href="#exemple" class="header-anchor">Exemple</a></h2>
 <h3 id="avant-se-0420" tabindex="-1"><a href="#avant-se-0420" class="header-anchor">Avant SE-0420</a></h3>
 <pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token attribute atrule">@MainActor</span> 
-<span class="token keyword">func</span> <span class="token function-definition function">iterate</span><span class="token punctuation">(</span>over stream<span class="token punctuation">:</span> <span class="token class-name">AsyncStream</span><span class="token operator">&lt;</span><span class="token class-name">Int</span><span class="token operator">&gt;</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token punctuation">{</span> 
-    <span class="token keyword">var</span> iterator <span class="token operator">=</span> stream<span class="token punctuation">.</span><span class="token function">makeAsyncIterator</span><span class="token punctuation">(</span><span class="token punctuation">)</span> 
-    <span class="token keyword">while</span> <span class="token keyword">let</span> element <span class="token operator">=</span> <span class="token keyword">await</span> iterator<span class="token punctuation">.</span><span class="token function">next</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> 
-        <span class="token comment">// 'element' est récupéré, mais iterator n'est pas Sendable</span>
-        <span class="token comment">// Cela provoque une erreur car 'next()' est non-isolated et non-Sendable</span>
+<span class="token keyword">func</span> <span class="token function-definition function">iterate</span><span class="token punctuation">(</span>over stream<span class="token punctuation">:</span> <span class="token class-name">AsyncStream</span><span class="token operator">&lt;</span><span class="token class-name">Int</span><span class="token operator">&gt;</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token punctuation">{</span>
+    <span class="token keyword">var</span> iterator <span class="token operator">=</span> stream<span class="token punctuation">.</span><span class="token function">makeAsyncIterator</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    <span class="token keyword">while</span> <span class="token keyword">let</span> element <span class="token operator">=</span> <span class="token keyword">await</span> iterator<span class="token punctuation">.</span><span class="token function">next</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+        <span class="token comment">// Erreur de compilation : l'itérateur n'est pas Sendable</span>
+        <span class="token comment">// et la fonction next() est non-isolated.</span>
         <span class="token function">print</span><span class="token punctuation">(</span>element<span class="token punctuation">)</span>
-    <span class="token punctuation">}</span> 
+    <span class="token punctuation">}</span>
 <span class="token punctuation">}</span>
 </code></pre>
-<p>L'utilisation de fonctions <code>async</code> non-isolées (comme <code>next()</code> dans <code>AsyncIteratorProtocol</code>) provoque un "reset" de l'isolation. Cela signifie que même si on appelle la fonction depuis le <code>@MainActor</code>, la fonction <code>next()</code> est traitée comme étant hors de l'acteur. Par conséquent, le compilateur refuse de passer des types non <code>Sendable</code> (comme l'itérateur lui-même) car il considère qu'on franchit une barrière de sécurité entre deux domaines d'isolation différents. Cela crée des erreurs de compilation et des performances réduites dues aux changements d'exécuteur.</p>
+<p>Le code présente une limitation de l'isolation des fonctions asynchrones. Lorsqu'une fonction <code>async</code> est déclarée comme <code>non-isolated</code>, elle réinitialise l'isolation lors de son exécution. Cela empêche de passer des types non-<code>Sendable</code> (comme l'itérateur d'un <code>AsyncStream</code>) entre le contexte <code>@MainActor</code> et la fonction <code>next()</code>. Cette barrière d'isolation forcée provoque des avertissements de sécurité (risques de <em>data races</em>) et impose des suspensions inutiles pour changer de contexte d'exécution.</p>
 <h3 id="apr%C3%A8s-se-0420" tabindex="-1"><a href="#apr%C3%A8s-se-0420" class="header-anchor">Après SE-0420</a></h3>
-<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token comment">// Extension de l'itérateur pour supporter l'héritage d'isolation</span>
-<span class="token keyword">extension</span> <span class="token class-name">AsyncIteratorProtocol</span> <span class="token punctuation">{</span>
+<h4 id="param%C3%A8tres-isol%C3%A9s-polymorphes" tabindex="-1"><a href="#param%C3%A8tres-isol%C3%A9s-polymorphes" class="header-anchor">Paramètres isolés polymorphes</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">class</span> <span class="token class-name">Counter</span> <span class="token punctuation">{</span>
+    <span class="token keyword">var</span> count <span class="token operator">=</span> <span class="token number">0</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">extension</span> <span class="token class-name">Counter</span> <span class="token punctuation">{</span>
+    <span class="token comment">// La fonction peut maintenant accepter un acteur optionnel pour l'isolation</span>
+    <span class="token keyword">func</span> <span class="token function-definition function">incrementAndSleep</span><span class="token punctuation">(</span>isolation<span class="token punctuation">:</span> <span class="token keyword">isolated</span> <span class="token punctuation">(</span>any <span class="token class-name">Actor</span><span class="token punctuation">)</span><span class="token operator">?</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token punctuation">{</span>
+        count <span class="token operator">+=</span> <span class="token number">1</span>
+        <span class="token keyword">await</span> <span class="token class-name">Task</span><span class="token punctuation">.</span><span class="token function">sleep</span><span class="token punctuation">(</span>nanoseconds<span class="token punctuation">:</span> <span class="token number">1_000_000</span><span class="token punctuation">)</span>
+    <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">actor</span> <span class="token class-name">MyActor</span> <span class="token punctuation">{</span>
+    <span class="token keyword">var</span> counter <span class="token operator">=</span> <span class="token class-name">Counter</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+    <span class="token keyword">func</span> <span class="token function-definition function">testActor</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token punctuation">{</span>
+        <span class="token comment">// L'isolation est héritée du MyActor</span>
+        <span class="token keyword">await</span> counter<span class="token punctuation">.</span><span class="token function">incrementAndSleep</span><span class="token punctuation">(</span>isolation<span class="token punctuation">:</span> <span class="token keyword">self</span><span class="token punctuation">)</span>
+    <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>La proposition permet de déclarer des fonctions dont l'isolation dépend dynamiquement d'un paramètre. En utilisant un type <code>(any Actor)?</code> pour le paramètre <code>isolated</code>, la fonction peut agir comme une fonction isolée sur l'instance passée, ou se comporter de manière non-isolée si le paramètre est <code>nil</code>. Cela permet d'étendre la portée de l'isolation de manière flexible.</p>
+<h4 id="utilisation-de-l'expression-%23isolation" tabindex="-1"><a href="#utilisation-de-l'expression-%23isolation" class="header-anchor">Utilisation de l'expression <code>#isolation</code></a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">extension</span> <span class="token class-name">AsyncIteratorProtocol</span> <span class="token punctuation">{</span>
+    <span class="token comment">// L'utilisation de #isolation comme valeur par défaut permet l'héritage automatique</span>
     <span class="token keyword">func</span> <span class="token function-definition function">next</span><span class="token punctuation">(</span>isolation<span class="token punctuation">:</span> <span class="token keyword">isolated</span> <span class="token punctuation">(</span>any <span class="token class-name">Actor</span><span class="token punctuation">)</span><span class="token operator">?</span> <span class="token operator">=</span> <span class="token other-directive property">#isolation</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token operator">-&gt;</span> <span class="token class-name">Element</span> <span class="token punctuation">{</span>
         <span class="token comment">// ... implémentation ...</span>
     <span class="token punctuation">}</span>
 <span class="token punctuation">}</span>
 
 <span class="token attribute atrule">@MainActor</span> 
-<span class="token keyword">func</span> <span class="token function-definition function">iterate</span><span class="token punctuation">(</span>over stream<span class="token punctuation">:</span> <span class="token class-name">AsyncStream</span><span class="token operator">&lt;</span><span class="token class-name">Int</span><span class="token operator">&gt;</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token punctuation">{</span> 
-    <span class="token keyword">var</span> iterator <span class="token operator">=</span> stream<span class="token punctuation">.</span><span class="token function">makeAsyncIterator</span><span class="token punctuation">(</span><span class="token punctuation">)</span> 
-    <span class="token comment">// L'isolation est héritée du @MainActor via #isolation</span>
-    <span class="token keyword">while</span> <span class="token keyword">let</span> element <span class="token operator">=</span> <span class="token keyword">await</span> iterator<span class="token punctuation">.</span><span class="token function">next</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> 
+<span class="token keyword">func</span> <span class="token function-definition function">iterate</span><span class="token punctuation">(</span>over stream<span class="token punctuation">:</span> <span class="token class-name">AsyncStream</span><span class="token operator">&lt;</span><span class="token class-name">Int</span><span class="token operator">&gt;</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token punctuation">{</span>
+    <span class="token keyword">var</span> iterator <span class="token operator">=</span> stream<span class="token punctuation">.</span><span class="token function">makeAsyncIterator</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    <span class="token comment">// L'itérateur est maintenant passé sans barrière d'isolation stricte</span>
+    <span class="token keyword">while</span> <span class="token keyword">let</span> element <span class="token operator">=</span> <span class="token keyword">await</span> iterator<span class="token punctuation">.</span><span class="token function">next</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
         <span class="token function">print</span><span class="token punctuation">(</span>element<span class="token punctuation">)</span>
-    <span class="token punctuation">}</span> 
+    <span class="token punctuation">}</span>
 <span class="token punctuation">}</span>
 </code></pre>
-<p>La proposition permet de définir un paramètre qui capture dynamiquement l'acteur de l'appelant grâce à <code>#isolation</code>. En utilisant un type <code>(any Actor)?</code> pour ce paramètre, la fonction peut accepter l'isolation de l'appelant. Dans l'exemple, la fonction <code>next()</code> est maintenant vue par le compilateur comme partageant la même isolation que le <code>@MainActor</code>, ce qui permet de manipuler l'itérateur (non <code>Sendable</code>) sans erreur de sécurité et sans coût de suspension inutile.</p>
+<p>L'expression <code>#isolation</code> agit comme une macro de substitution qui injecte l'isolation du contexte appelant. Si l'appelant est un <code>@MainActor</code>, <code>#isolation</code> devient <code>MainActor.shared</code>. Si l'appelant est un <code>actor</code>, <code>#isolation</code> devient <code>self</code>. Cette fonctionnalité résout le problème de l'expressivité en permettant aux APIs génériques (comme les itérateurs) de fonctionner de manière transparente et efficace dans des contextes isolés, sans nécessiter de passer manuellement l'acteur ou de subir des suspensions inutiles.</p>
 
   </div>
 </article>

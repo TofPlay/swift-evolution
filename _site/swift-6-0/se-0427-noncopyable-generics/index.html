@@ -121,42 +121,67 @@
 <h2 id="g%C3%A9n%C3%A9r%C3%A9-avec" tabindex="-1"><a href="#g%C3%A9n%C3%A9r%C3%A9-avec" class="header-anchor">Généré avec</a></h2>
 <p>LM Studio/Gemma 4</p>
 <h2 id="disponible-%C3%A0-partir-de" tabindex="-1"><a href="#disponible-%C3%A0-partir-de" class="header-anchor">Disponible à partir de</a></h2>
-<p>Swift 6.0</p>
+<p>Swift 6</p>
 <h2 id="lien" tabindex="-1"><a href="#lien" class="header-anchor">Lien</a></h2>
 <p><a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0427-noncopyable-generics.md">SE-0427 - Noncopyable Generics</a></p>
 <h2 id="r%C3%A9sum%C3%A9" tabindex="-1"><a href="#r%C3%A9sum%C3%A9" class="header-anchor">Résumé</a></h2>
-<p>Cette proposition étend le système de types de Swift pour permettre l'utilisation des types non-copiables (introduits dans SE-0390) avec les génériques, les protocoles et les existentiels.</p>
-<p>Le mécanisme repose sur l'introduction du protocole <code>Copyable</code>. Par défaut, chaque type (struct, enum, classe, paramètre générique, protocole) conforme désormais implicitement à <code>Copyable</code>. La notation <code>~Copyable</code> est utilisée pour supprimer cette conformance par défaut, permettant ainsi de définir des types qui ne peuvent pas être copiés tout en étant utilisables dans des contextes génériques.</p>
+<p>La proposition SE-0427 étend le système de types de Swift pour permettre l'utilisation des types non-copiables (<code>~Copyable</code>) au sein des génériques, des protocoles et des types existentiels. Le mécanisme repose sur l'introduction d'un nouveau protocole <code>Copyable</code>, auquel tous les types se conforment par défaut, et sur l'utilisation de la notation <code>~Copyable</code> pour supprimer cette conformité.</p>
 <h2 id="exemple" tabindex="-1"><a href="#exemple" class="header-anchor">Exemple</a></h2>
 <h3 id="avant-se-0427" tabindex="-1"><a href="#avant-se-0427" class="header-anchor">Avant SE-0427</a></h3>
 <pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">struct</span> <span class="token class-name">FileDescriptor</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span>
-    <span class="token keyword">init</span><span class="token punctuation">(</span>filename<span class="token punctuation">:</span> <span class="token class-name">String</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token punctuation">}</span>
+    <span class="token keyword">init</span><span class="token punctuation">(</span>filename<span class="token punctuation">:</span> <span class="token class-name">String</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token comment">/* ... */</span> <span class="token punctuation">}</span>
 <span class="token punctuation">}</span>
 
-<span class="token keyword">func</span> <span class="token function-definition function">getFileDescriptor</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Optional</span><span class="token operator">&lt;</span><span class="token class-name">FileDescriptor</span><span class="token operator">&gt;</span> <span class="token punctuation">{</span>
-    <span class="token keyword">return</span> <span class="token class-name">Optional</span><span class="token punctuation">(</span><span class="token class-name">FileDescriptor</span><span class="token punctuation">(</span>filename<span class="token punctuation">:</span> <span class="token string-literal"><span class="token string">"test.txt"</span></span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+<span class="token comment">// Erreur : ne peut pas former un Optional&lt;FileDescriptor&gt;</span>
+<span class="token keyword">func</span> <span class="token function-definition function">getFile</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Optional</span><span class="token operator">&lt;</span><span class="token class-name">FileDescriptor</span><span class="token operator">&gt;</span> <span class="token punctuation">{</span>
+    <span class="token keyword">return</span> <span class="token nil constant">nil</span>
 <span class="token punctuation">}</span>
 </code></pre>
-<p>Il était impossible d'utiliser un type non-copiable comme argument générique, ce qui empêchait par exemple l'utilisation de <code>Optional&lt;T&gt;</code> pour un type <code>T</code> non-copiable.</p>
+<p>L'incapacité des types non-copiables à être utilisés comme arguments génériques ou à conformer à des protocoles limite leur expressivité. Un type <code>~Copyable</code> ne peut pas être utilisé dans un <code>Optional</code>, car <code>Optional</code> est un <code>enum</code> qui possède une conformité implicite à <code>Copyable</code>.</p>
 <h3 id="apr%C3%A8s-se-0427" tabindex="-1"><a href="#apr%C3%A8s-se-0427" class="header-anchor">Après SE-0427</a></h3>
-<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">struct</span> <span class="token class-name">FileDescriptor</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span>
+<h4 id="support-des-g%C3%A9n%C3%A9riques-non-copiables" tabindex="-1"><a href="#support-des-g%C3%A9n%C3%A9riques-non-copiables" class="header-anchor">Support des génériques non-copiables</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">func</span> <span class="token function-definition function">identity</span><span class="token operator">&lt;</span><span class="token class-name">T</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span><span class="token operator">&gt;</span><span class="token punctuation">(</span>x<span class="token punctuation">:</span> consuming <span class="token class-name">T</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token comment">// Le type T peut être soit Copyable, soit non-copiable</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">struct</span> <span class="token class-name">Box</span><span class="token operator">&lt;</span><span class="token class-name">T</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span><span class="token operator">&gt;</span> <span class="token punctuation">{</span>
+    <span class="token keyword">let</span> value<span class="token punctuation">:</span> <span class="token class-name">T</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>La notation <code>~Copyable</code> sur un paramètre générique permet de supprimer la conformité par défaut au protocole <code>Copyable</code>. Cela permet au type générique d'accepter des types qui ne supportent pas la copie, brisant ainsi la restriction qui empêchait de mélanger des types copiables et non-copiables dans une même fonction générique.</p>
+<h4 id="conformit%C3%A9-aux-protocoles" tabindex="-1"><a href="#conformit%C3%A9-aux-protocoles" class="header-anchor">Conformité aux protocoles</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">protocol</span> <span class="token class-name">Resource</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span>
+    consuming <span class="token keyword">func</span> <span class="token function-definition function">dispose</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">struct</span> <span class="token class-name">FileDescriptor</span><span class="token punctuation">:</span> <span class="token class-name">Resource</span> <span class="token punctuation">{</span>
     <span class="token keyword">init</span><span class="token punctuation">(</span>filename<span class="token punctuation">:</span> <span class="token class-name">String</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token punctuation">}</span>
+    consuming <span class="token keyword">func</span> <span class="token function-definition function">dispose</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token comment">/* ... */</span> <span class="token punctuation">}</span>
 <span class="token punctuation">}</span>
 
-<span class="token comment">// Les génériques peuvent désormais accepter des types ~Copyable grâce à la suppression de la conformance par défaut</span>
-<span class="token keyword">func</span> <span class="token function-definition function">identity</span><span class="token operator">&lt;</span><span class="token class-name">T</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span><span class="token operator">&gt;</span><span class="token punctuation">(</span>x<span class="token punctuation">:</span> consuming <span class="token class-name">T</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">T</span> <span class="token punctuation">{</span>
-    <span class="token keyword">return</span> x
+<span class="token keyword">func</span> <span class="token function-definition function">process</span><span class="token punctuation">(</span>resource<span class="token punctuation">:</span> consuming <span class="token keyword">some</span> <span class="token class-name">Resource</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    resource<span class="token punctuation">.</span><span class="token function">dispose</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
 <span class="token punctuation">}</span>
-
-<span class="token comment">// La conformance à Copyable est désormais conditionnelle</span>
-<span class="token keyword">enum</span> <span class="token class-name">List</span><span class="token operator">&lt;</span><span class="token class-name">T</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span><span class="token operator">&gt;</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span>
+</code></pre>
+<p>Les protocoles peuvent désormais supprimer leur propre conformité à <code>Copyable</code> via <code>~Copyable</code>. Cela permet de définir des protocoles dont les conformes sont explicitement non-copiables, permettant ainsi une gestion précise des cycles de vie des ressources.</p>
+<h4 id="conformit%C3%A9-conditionnelle-%C3%A0-copyable" tabindex="-1"><a href="#conformit%C3%A9-conditionnelle-%C3%A0-copyable" class="header-anchor">Conformité conditionnelle à Copyable</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">enum</span> <span class="token class-name">List</span><span class="token operator">&lt;</span><span class="token class-name">T</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span><span class="token operator">&gt;</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span>
     <span class="token keyword">case</span> empty
-    <span class="token keyword">case</span> <span class="token function">element</span><span class="token punctuation">(</span><span class="token class-name">T</span><span class="token punctuation">,</span> <span class="token class-name">List</span><span class="token operator">&lt;</span><span class="token class-name">T</span><span class="token operator">&gt;</span><span class="token punctuation">)</span>
+    <span class="token keyword">indirect</span> <span class="token keyword">case</span> <span class="token function">element</span><span class="token punctuation">(</span><span class="token class-name">T</span><span class="token punctuation">,</span> <span class="token class-name">List</span><span class="token operator">&lt;</span><span class="token class-name">T</span><span class="token operator">&gt;</span><span class="token punctuation">)</span>
 <span class="token punctuation">}</span>
 
 <span class="token keyword">extension</span> <span class="token class-name">List</span><span class="token punctuation">:</span> <span class="token class-name">Copyable</span> <span class="token keyword">where</span> <span class="token class-name">T</span><span class="token punctuation">:</span> <span class="token class-name">Copyable</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
 </code></pre>
-<p>La proposition introduit la conformance par défaut au protocole <code>Copyable</code>. En utilisant <code>~Copyable</code>, on peut spécifier qu'un paramètre générique ne doit pas être copiable, tout en permettant aux types copiables de l'utiliser également, comblant ainsi le fossé d'expressivité du système de types.</p>
+<p>Un type non-copiable peut adopter une conformité conditionnelle à <code>Copyable</code>. Dans cet exemple, <code>List&lt;Int&gt;</code> devient <code>Copyable</code> parce que <code>Int</code> est <code>Copyable</code>, tandis que <code>List&lt;FileDescriptor&gt;</code> reste non-copiable. Cela permet de conserver la flexibilité des types sans perdre la sécurité de la gestion de la mémoire.</p>
+<h4 id="types-existentiels-et-composition-de-protocoles" tabindex="-1"><a href="#types-existentiels-et-composition-de-protocoles" class="header-anchor">Types existentiels et composition de protocoles</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">protocol</span> <span class="token class-name">Pizza</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+<span class="token keyword">struct</span> <span class="token class-name">UniquePizza</span><span class="token punctuation">:</span> <span class="token class-name">Pizza</span><span class="token punctuation">,</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+
+<span class="token comment">// Utilisation d'un type existentiel non-copiable via une composition</span>
+<span class="token keyword">let</span> p<span class="token punctuation">:</span> any <span class="token class-name">Pizza</span> <span class="token operator">&amp;</span> <span class="token operator">~</span><span class="token class-name">Copyable</span> <span class="token operator">=</span> <span class="token class-name">UniquePizza</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+</code></pre>
+<p>Le système de types évolue pour traiter <code>Any</code> comme <code>any Copyable</code> par défaut. Pour manipuler des types non-copiables de manière existentielle, il faut utiliser la notation de composition <code>any Protocol &amp; ~Copyable</code>. Cela garantit que le système de types reste cohérent tout en permettant l'abstraction sur des types qui ne peuvent pas être dupliqués.</p>
+<p>La proposition résout le problème de l'expressivité en introduisant une couche d'abstraction (<code>Copyable</code>) qui permet de distinguer explicitement les types dont la copie est autorisée de ceux dont la copie est interdite, tout en maintenant une compatibilité ascendante grâce à la conformité par défaut.</p>
 
   </div>
 </article>

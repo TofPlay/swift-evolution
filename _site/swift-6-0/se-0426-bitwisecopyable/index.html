@@ -121,48 +121,85 @@
 <h2 id="g%C3%A9n%C3%A9r%C3%A9-avec" tabindex="-1"><a href="#g%C3%A9n%C3%A9r%C3%A9-avec" class="header-anchor">Généré avec</a></h2>
 <p>LM Studio/Gemma 4</p>
 <h2 id="disponible-%C3%A0-partir-de" tabindex="-1"><a href="#disponible-%C3%A0-partir-de" class="header-anchor">Disponible à partir de</a></h2>
-<p>Swift 6.0</p>
+<p>Swift 6</p>
 <h2 id="lien" tabindex="-1"><a href="#lien" class="header-anchor">Lien</a></h2>
 <p><a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0426-bitwise-copyable.md">SE-0426 - BitwiseCopyable</a></p>
 <h2 id="r%C3%A9sum%C3%A9" tabindex="-1"><a href="#r%C3%A9sum%C3%A9" class="header-anchor">Résumé</a></h2>
-<p>La proposition introduit le protocole <code>BitwiseCopyable</code> pour identifier les types qui peuvent être copiés ou déplacés par de simples opérations mémoires directes (comme <code>memcpy</code>), sans nécessiter d'opérations de destruction spéciales. Ce protocole permet au compilateur d'optimiser le code générique en émettant des instructions mémoires à haute performance au lieu de passer par des appels de fonctions via des tables de "value witness functions". Le protocole est un <code>@_marker</code> protocole, ce qui signifie qu'il sert de contrainte de type pour l'optimisation sans modifier le comportement de runtime des types eux-mêmes. La conformité peut être automatique pour les <code>struct</code> et <code>enum</code> dont tous les membres sont eux-mêmes <code>BitwiseCopyable</code>, ou explicite via une déclaration de conformité.</p>
+<p>La proposition SE-0426 introduit le protocole <code>BitwiseCopyable</code>, un marqueur permettant d'identifier les types qui peuvent être manipulés via des opérations de mémoire directes (comme <code>memcpy</code>). Ce mécanisme permet au compilateur d'optimiser le code générique en évitant l'utilisation systématique des <code>value witness functions</code> pour les types dont la structure est simple et ne nécessite pas de gestion spécifique de la mémoire (pas de destructeur ou de logique de comptage de références lors de la copie).</p>
+<h2 id="r%C3%A9sum%C3%A9-technique" tabindex="-1"><a href="#r%C3%A9sum%C3%A9-technique" class="header-anchor">Résumé technique</a></h2>
+<p>L'introduction de <code>BitwiseCopyable</code> permet d'optimiser les performances dans les contextes génériques via les mécanismes suivants :</p>
+<ul>
+<li><strong>Optimisation du code générique :</strong> Utilisation de copies mémoires directes au lieu d'appels à des fonctions de témoins de valeur (<code>value witness functions</code>) pour les types conformes.</li>
+<li><strong>Protocole marqueur (<code>@_marker</code>) :</strong> Le protocole est conçu pour être léger et ne pas polluer l'espace de nommage, avec des restrictions sur l'extension.</li>
+<li><strong>Conformité automatique et explicite :</strong> Le compilateur déduit la conformité pour les <code>struct</code> et <code>enum</code> dont tous les membres sont <code>BitwiseCopyable</code>. La conformité peut être déclarée explicitement ou supprimée via l'opérateur <code>~BitwiseCopyable</code>.</li>
+<li><strong>Gestion de l'évolution de la bibliothèque :</strong> Distinction entre la propriété transitoire (être bitwise-copyable) et la promesse permanente (la conformité au protocole) pour garantir la stabilité de l'ABI lors de l'évolution des modules.</li>
+<li><strong>Amélioration de l'API Standard :</strong> Nouvelles surcharges pour les méthodes de pointeurs (<code>loadUnaligned</code>, <code>storeBytes</code>) utilisant cette contrainte pour garantir une génération de code optimale.</li>
+</ul>
 <h2 id="exemple" tabindex="-1"><a href="#exemple" class="header-anchor">Exemple</a></h2>
 <h3 id="avant-se-0426" tabindex="-1"><a href="#avant-se-0426" class="header-anchor">Avant SE-0426</a></h3>
-<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token comment">// Un type contenant un type de référence (classe)</span>
-<span class="token keyword">class</span> <span class="token class-name">MyClass</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
-
-<span class="token keyword">struct</span> <span class="token class-name">Container</span><span class="token operator">&lt;</span><span class="token class-name">T</span><span class="token operator">&gt;</span> <span class="token punctuation">{</span>
-    <span class="token keyword">var</span> value<span class="token punctuation">:</span> <span class="token class-name">T</span>
-<span class="token punctuation">}</span>
-
-<span class="token keyword">func</span> <span class="token function-definition function">copyBuffer</span><span class="token operator">&lt;</span><span class="token class-name">T</span><span class="token operator">&gt;</span><span class="token punctuation">(</span>elements<span class="token punctuation">:</span> <span class="token punctuation">[</span><span class="token class-name">T</span><span class="token punctuation">]</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
-    <span class="token comment">// Pour copier des éléments de type T, le compilateur doit utiliser</span>
-    <span class="token comment">// des "value witness functions" pour gérer la logique de chaque type,</span>
-    <span class="token comment">// ce qui inclut un overhead pour les types simples.</span>
-<span class="token punctuation">}</span>
-</code></pre>
-<p>Le langage doit gérer chaque élément individuellement pour s'assurer que les références sont correctement incrémentées ou décrémentées (ARC). Pour un type simple comme un <code>Int</code>, appeler une fonction pour chaque copie est inefficace car cela nécessite de vérifier la logique de gestion mémoire alors qu'une simple copie mémoire suffirait.</p>
-<h3 id="apr%C3%A8s-se-0426" tabindex="-1"><a href="#apr%C3%A8s-se-0426" class="header-anchor">Après SE-0426</a></h3>
-<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">class</span> <span class="token class-name">MyClass</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
-
-<span class="token comment">// Un type qui ne peut pas être BitwiseCopyable (contient une classe)</span>
-<span class="token keyword">struct</span> <span class="token class-name">NonBitwiseContainer</span> <span class="token punctuation">{</span>
-    <span class="token keyword">var</span> ref<span class="token punctuation">:</span> <span class="token class-name">MyClass</span>
-<span class="token punctuation">}</span>
-
-<span class="token comment">// Un type qui peut être BitwiseCopyable</span>
-<span class="token keyword">struct</span> <span class="token class-name">BitwiseContainer</span><span class="token punctuation">:</span> <span class="token class-name">BitwiseCopyable</span> <span class="token punctuation">{</span>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">struct</span> <span class="token class-name">Point</span> <span class="token punctuation">{</span>
     <span class="token keyword">var</span> x<span class="token punctuation">:</span> <span class="token class-name">Int</span>
-    <span class="token keyword">var</span> y<span class="token punctuation">:</span> <span class="token class-name">Double</span>
+    <span class="token keyword">var</span> y<span class="token punctuation">:</span> <span class="token class-name">Int</span>
 <span class="token punctuation">}</span>
 
-<span class="token comment">// Utilisation de la contrainte pour l'optimisation</span>
-<span class="token keyword">func</span> <span class="token function-definition function">fastCopy</span><span class="token operator">&lt;</span><span class="token class-name">T</span><span class="token punctuation">:</span> <span class="token class-name">BitwiseCopyable</span><span class="token operator">&gt;</span><span class="token punctuation">(</span>elements<span class="token punctuation">:</span> <span class="token keyword">inout</span> <span class="token punctuation">[</span><span class="token class-name">T</span><span class="token punctuation">]</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
-    <span class="token comment">// Le compilateur peut utiliser des fonctions de copie mémoire directes (memcpy)</span>
-    <span class="token comment">// car il a la garantie que T ne nécessite pas de logique spéciale de destruction ou de gestion de référence.</span>
+<span class="token keyword">func</span> <span class="token function-definition function">processBuffer</span><span class="token operator">&lt;</span><span class="token class-name">T</span><span class="token operator">&gt;</span><span class="token punctuation">(</span>elements<span class="token punctuation">:</span> <span class="token punctuation">[</span><span class="token class-name">T</span><span class="token punctuation">]</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token comment">// Le compilateur utilise des value witness functions </span>
+    <span class="token comment">// pour copier ou déplacer chaque élément.</span>
+    <span class="token comment">// Cela implique un overhead de fonction pour chaque élément.</span>
 <span class="token punctuation">}</span>
 </code></pre>
-<p>La proposition permet de restreindre les fonctions génériques aux types <code>BitwiseCopyable</code>. Cela permet au compilateur de générer un code spécialisé extrêmement rapide (bulk memory operations) pour les types simples, tout en garantissant la sécurité pour les types complexes qui ne satisfont pas cette contrainte.</p>
+<p>La limitation réside dans l'impossibilité pour le compilateur de savoir, dans un contexte générique, si un type <code>T</code> peut être copié par simple copie de bits. Par conséquent, il doit systématiquement appeler des fonctions de gestion de valeur pour garantir la sécurité (notamment pour les types avec comptage de références ou destructeurs), ce qui empêche l'utilisation de primitives de mémoire ultra-rapides comme <code>memcpy</code>.</p>
+<h3 id="apr%C3%A8s-se-0426" tabindex="-1"><a href="#apr%C3%A8s-se-0426" class="header-anchor">Après SE-0426</a></h3>
+<h4 id="conformit%C3%A9-explicite-et-automatique" tabindex="-1"><a href="#conformit%C3%A9-explicite-et-automatique" class="header-anchor">Conformité explicite et automatique</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token comment">// Conformité explicite pour un type utilisateur</span>
+<span class="token keyword">struct</span> <span class="token class-name">Coordinate</span><span class="token punctuation">:</span> <span class="token class-name">BitwiseCopyable</span> <span class="token punctuation">{</span>
+    <span class="token keyword">var</span> x<span class="token punctuation">:</span> <span class="token class-name">Int</span>
+    <span class="token keyword">var</span> y<span class="token punctuation">:</span> <span class="token class-name">Int</span>
+<span class="token punctuation">}</span>
+
+<span class="token comment">// Conformité automatique (inférée par le compil춰)</span>
+<span class="token keyword">struct</span> <span class="token class-name">Container</span> <span class="token punctuation">{</span>
+    <span class="token keyword">var</span> value<span class="token punctuation">:</span> <span class="token class-name">Int</span> <span class="token comment">// Int est BitwiseCopyable, donc Container l'est aussi</span>
+<span class="token punctuation">}</span>
+
+<span class="token comment">// Conformité conditionnelle pour les types génériques</span>
+<span class="token keyword">struct</span> <span class="token class-name">Box</span><span class="token operator">&lt;</span><span class="token class-name">Element</span><span class="token operator">&gt;</span> <span class="token punctuation">{</span>
+    <span class="token keyword">var</span> content<span class="token punctuation">:</span> <span class="token class-name">Element</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">extension</span> <span class="token class-name">Box</span><span class="token punctuation">:</span> <span class="token class-name">BitwiseCopyable</span> <span class="token keyword">where</span> <span class="token class-name">Element</span><span class="token punctuation">:</span> <span class="token class-name">BitwiseCopyable</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+
+<span class="token comment">// Suppression de la conformité</span>
+<span class="token keyword">struct</span> <span class="token class-name">NonCopyableStruct</span><span class="token punctuation">:</span> <span class="token operator">~</span><span class="token class-name">BitwiseCopyable</span> <span class="token punctuation">{</span>
+    <span class="token keyword">var</span> value<span class="token punctuation">:</span> <span class="token class-name">Int</span>
+    <span class="token comment">// Malgré l'Int, ce type ne sera pas traité comme BitwiseCopyable</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Le système permet de marquer explicitement les types pour garantir leur nature bitwise-copyable. Pour les structures simples, le compilateur gère la déduction automatiquement, ce qui simplifie l'utilisation. Pour les types génériques, le développeur utilise une conformité conditionnelle pour assurer que la propriété est transmise uniquement si l'élément composant le type le permet.</p>
+<h4 id="optimisation-des-acc%C3%A8s-m%C3%A9moire" tabindex="-1"><a href="#optimisation-des-acc%C3%A8s-m%C3%A9moire" class="header-anchor">Optimisation des accès mémoire</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">let</span> buffer <span class="token operator">=</span> <span class="token class-name">UnsafeMutableRawBufferPointer</span><span class="token punctuation">.</span><span class="token function">allocate</span><span class="token punctuation">(</span>byteCount<span class="token punctuation">:</span> <span class="token number">1024</span><span class="token punctuation">,</span> alignment<span class="token punctuation">:</span> <span class="token number">8</span><span class="token punctuation">)</span>
+
+<span class="token keyword">struct</span> <span class="token class-name">FastData</span><span class="token punctuation">:</span> <span class="token class-name">BitwiseCopyable</span> <span class="token punctuation">{</span>
+    <span class="token keyword">var</span> id<span class="token punctuation">:</span> <span class="token class-name">UInt64</span>
+    <span class="token keyword">var</span> value<span class="token punctuation">:</span> <span class="token class-name">Double</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">let</span> data <span class="token operator">=</span> <span class="token class-name">FastData</span><span class="token punctuation">(</span>id<span class="token punctuation">:</span> <span class="token number">1</span><span class="token punctuation">,</span> value<span class="token punctuation">:</span> <span class="token number">3.14</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Utilisation de la nouvelle contrainte BitwiseCopyable</span>
+buffer<span class="token punctuation">.</span><span class="token function">storeBytes</span><span class="token punctuation">(</span>of<span class="token punctuation">:</span> data<span class="token punctuation">,</span> <span class="token keyword">as</span><span class="token punctuation">:</span> <span class="token class-name">FastData</span><span class="token punctuation">.</span><span class="token keyword">self</span><span class="token punctuation">)</span>
+</code></pre>
+<p>La proposition résout le problème de performance en permettant des surcharges spécifiques dans la bibliothèque standard. En utilisant <code>T: BitwiseCopyable</code>, le compilateur peut remplacer des appels de fonctions complexes par des instructions de mouvement de données directes, réduisant ainsi drastiquement l'overhead dans les fonctions de bas niveau.</p>
+<h4 id="distinction-entre-propri%C3%A9t%C3%A9-transitoire-et-conformit%C3%A9-permanente" tabindex="-1"><a href="#distinction-entre-propri%C3%A9t%C3%A9-transitoire-et-conformit%C3%A9-permanente" class="header-anchor">Distinction entre propriété transitoire et conformité permanente</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token comment">// Dans un module exporté</span>
+<span class="token keyword">public</span> <span class="token keyword">struct</span> <span class="token class-name">DataPackage</span> <span class="token punctuation">{</span>
+    <span class="token keyword">public</span> <span class="token keyword">var</span> id<span class="token punctuation">:</span> <span class="token class-name">Int</span>
+    <span class="token comment">// Le compilateur sait si c'est bitwise-copyable à un instant T (isPOD)</span>
+    <span class="token comment">// Mais la conformité au protocole BitwiseCopyable est une promesse</span>
+    <span class="token comment">// que le type restera bitwise-copyable dans le futur (stabilité ABI).</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>La proposition résout le conflit entre l'optimisation et la stabilité de l'ABI. Un type peut changer de structure lors d'une mise à jour de bibliothèque (passant de bitwise-copyable à non-bitwise-copyable). En séparant le test de la capacité bitwise (transitoire) de la conformité au protocole (permanente), le langage garantit que les optimisations effectuées sur une version spécifique restent sûres même si le type évolue, tant que la conformité a été explicitement déclarée.</p>
 
   </div>
 </article>

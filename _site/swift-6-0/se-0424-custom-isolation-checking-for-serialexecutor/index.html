@@ -121,120 +121,78 @@
 <h2 id="g%C3%A9n%C3%A9r%C3%A9-avec" tabindex="-1"><a href="#g%C3%A9n%C3%A9r%C3%A9-avec" class="header-anchor">Généré avec</a></h2>
 <p>LM Studio/Gemma 4</p>
 <h2 id="disponible-%C3%A0-partir-de" tabindex="-1"><a href="#disponible-%C3%A0-partir-de" class="header-anchor">Disponible à partir de</a></h2>
-<p>Swift 6.0</p>
+<p>Swift 6</p>
 <h2 id="lien" tabindex="-1"><a href="#lien" class="header-anchor">Lien</a></h2>
 <p><a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0424-custom-isolation-checking-for-serialexecutor.md">SE-0424 - Custom isolation checking for SerialExecutor</a></p>
 <h2 id="r%C3%A9sum%C3%A9" tabindex="-1"><a href="#r%C3%A9sum%C3%A9" class="header-anchor">Résumé</a></h2>
-<p>Cette proposition introduit une extension au protocole <code>SerialExecutor</code> via une nouvelle exigence de protocole : <code>checkIsolated()</code>. L'objectif est de permettre aux <code>executor</code> personnalisés de fournir leur propre logique de vérification pour confirmer que le code s'exécute bien dans le contexte d'isolation de l'<code>actor</code>.</p>
-<p>Le mécanisme de comparaison d'isolation du runtime Swift utilise désormais une approche à deux étapes :</p>
-<ol>
-<li>Il tente d'identifier l'exécuteur via le stockage local de la <code>Task</code> (thread-local storage).</li>
-<li>Si cette identification échoue (par exemple, si le code s'exécute sur une file d'attente <code>DispatchQueue</code> sans être lié à une <code>Task</code> Swift), le runtime appelle la méthode <code>checkIsolated()</code> de l'exécuteur attendu comme ultime recours.</li>
-</ol>
-<p>Cette amélioration permet une migration plus fluide du code utilisant <code>DispatchQueue</code> vers le modèle de concurrence Swift, en permettant à des types comme <code>DispatchSerialQueue</code> de prouver leur isolation sans nécessiter une réécriture complète vers des <code>Task</code>.</p>
+<p>La proposition SE-0424 introduit une extension du protocole <code>SerialExecutor</code> pour permettre une vérification personnalisée de l'isolation. Elle permet aux types implémentant un <code>SerialExecutor</code> de définir leur propre logique pour valider si le thread actuel est bien celui associé à l'acteur, même lorsque le code ne s'exécute pas à l'intérieur d'une <code>Task</code> Swift. Cela résout l'incapacité des API comme <code>assumeIsolated</code> ou <code>assertIsolated</code> à reconnaître l'isolation lorsque celle-ci est gérée par un mécanisme tiers, tel qu'une <code>DispatchQueue</code>.</p>
 <h2 id="exemple" tabindex="-1"><a href="#exemple" class="header-anchor">Exemple</a></h2>
 <h3 id="avant-se-0424" tabindex="-1"><a href="#avant-se-0424" class="header-anchor">Avant SE-0424</a></h3>
 <pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">import</span> <span class="token class-name">Dispatch</span>
 
 <span class="token keyword">actor</span> <span class="token class-name">Caplin</span> <span class="token punctuation">{</span>
-    <span class="token keyword">let</span> queue<span class="token punctuation">:</span> <span class="token class-name">DispatchSerialQueue</span> <span class="token operator">=</span> <span class="token punctuation">.</span><span class="token keyword">init</span><span class="token punctuation">(</span>label<span class="token punctuation">:</span> <span class="token string-literal"><span class="token string">"CoolQueue"</span></span><span class="token punctuation">)</span>
-    <span class="token keyword">var</span> num<span class="token punctuation">:</span> <span class="token class-name">Int</span> 
-    
-    <span class="token keyword">nonisolated</span> <span class="token keyword">var</span> unownedExecutor<span class="token punctuation">:</span> <span class="token class-name">UnownedSerialExecutor</span> <span class="token punctuation">{</span>
-        queue<span class="token punctuation">.</span><span class="token function">asUnownedExecutor</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+  <span class="token keyword">let</span> queue<span class="token punctuation">:</span> <span class="token class-name">DispatchSerialQueue</span> <span class="token operator">=</span> <span class="token punctuation">.</span><span class="token keyword">init</span><span class="token punctuation">(</span>label<span class="token punctuation">:</span> <span class="token string-literal"><span class="token string">"CoolQueue"</span></span><span class="token punctuation">)</span>
+
+  <span class="token keyword">var</span> num<span class="token punctuation">:</span> <span class="token class-name">Int</span> 
+
+  <span class="token keyword">nonisolated</span> <span class="token keyword">var</span> unownedExecutor<span class="token punctuation">:</span> <span class="token class-name">UnownedSerialExecutor</span> <span class="token punctuation">{</span>
+    queue<span class="token punctuation">.</span><span class="token function">asUnownedExecutor</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+  <span class="token punctuation">}</span>
+  
+  <span class="token keyword">nonisolated</span> <span class="token keyword">func</span> <span class="token function-definition function">connect</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    queue<span class="token punctuation">.</span><span class="token keyword">async</span> <span class="token punctuation">{</span>
+      <span class="token comment">// Le code s'exécute sur la queue, qui est l'executor de l'actor</span>
+      <span class="token comment">// Mais le runtime Swift ne voit pas de Task associée au thread</span>
+      <span class="token keyword">self</span><span class="token punctuation">.</span>queue<span class="token punctuation">.</span><span class="token function">assertIsolated</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token comment">// CRASH : L'assumption d'executor échoue</span>
+      <span class="token keyword">self</span><span class="token punctuation">.</span>assumeIsolated <span class="token punctuation">{</span> caplin <span class="token keyword">in</span> <span class="token comment">// CRASH : L'assumption d'executor échoue</span>
+        caplin<span class="token punctuation">.</span>num <span class="token operator">+=</span> <span class="token number">1</span>
+      <span class="token punctuation">}</span>
     <span class="token punctuation">}</span>
-    
-    <span class="token keyword">nonisolated</span> <span class="token keyword">func</span> <span class="token function-definition function">connect</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
-        queue<span class="token punctuation">.</span><span class="token keyword">async</span> <span class="token punctuation">{</span> 
-            <span class="token comment">// Le code s'exécute sur la queue, mais n'est pas lié à une Task Swift.</span>
-            <span class="token comment">// Le runtime ne sait pas que nous sommes dans l'exécuteur de l'actor.</span>
-            
-            <span class="token keyword">self</span><span class="token punctuation">.</span>queue<span class="token punctuation">.</span><span class="token function">assertIsolated</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token comment">// CRASH : Échec de l'assertion d'isolation</span>
-            <span class="token keyword">self</span><span class="token punctuation">.</span>assumeIsolated <span class="token punctuation">{</span> caplin <span class="token keyword">in</span>
-                caplin<span class="token punctuation">.</span>num <span class="token operator">+=</span> <span class="token number">1</span>
-            <span class="token punctuation">}</span>
-        <span class="token punctuation">}</span>
-    <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span>
 <span class="token punctuation">}</span>
 </code></pre>
-<p>L'utilisation d'un exécuteur personnalisé comme une <code>DispatchQueue</code> pour gérer l'isolation d'un <code>actor</code> pose problème car le runtime Swift ne peut pas vérifier l'isolation si le code est exécuté via des API non liées à Swift Concurrency (comme <code>queue.async</code>). Les fonctions de sécurité comme <code>assumeIsolated</code> échouent car elles ne voient pas de <code>Task</code> en cours, même si le code est séquentiellement exécuté sur le bon thread.</p>
+<p>La limitation réside dans le fait que le runtime Swift utilise le stockage local au thread (thread-local storage) pour suivre l'executor d'une <code>Task</code>. Si du code est exécuté directement via une API externe comme <code>DispatchQueue.async</code>, l'exécution n'est pas associée à une <code>Task</code>. Par conséquent, les mécanismes de vérification d'isolation voient un contexte non-isolé, déclenchant un crash alors que l'exécution est pourtant sécurisée par la nature sérielle de la queue.</p>
 <h3 id="apr%C3%A8s-se-0424" tabindex="-1"><a href="#apr%C3%A8s-se-0424" class="header-anchor">Après SE-0424</a></h3>
-<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">import</span> <span class="token class-name">Dispatch</span>
-<span class="token keyword">import</span> <span class="token class-name">Foundation</span>
-
-<span class="token comment">// Définition de SerialExecutor</span>
-<span class="token keyword">protocol</span> <span class="token class-name">SerialExecutor</span> <span class="token punctuation">:</span> <span class="token class-name">Executor</span> <span class="token punctuation">{</span>
-    <span class="token comment">// Méthode principale de SE-0424</span>
-    <span class="token keyword">func</span> <span class="token function-definition function">checkIsolated</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
-    
-    <span class="token comment">// Méthodes déjà présentes (SE-0392 + évolutions)</span>
-    <span class="token keyword">func</span> <span class="token function-definition function">enqueue</span><span class="token punctuation">(</span><span class="token omit keyword">_</span> job<span class="token punctuation">:</span> consuming <span class="token class-name">ExecutorJob</span><span class="token punctuation">)</span>
-    <span class="token keyword">func</span> <span class="token function-definition function">asUnownedSerialExecutor</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">UnownedSerialExecutor</span>
-    <span class="token keyword">func</span> <span class="token function-definition function">isSameExclusiveExecutionContext</span><span class="token punctuation">(</span>other<span class="token punctuation">:</span> <span class="token keyword">Self</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Bool</span>
-    
-    <span class="token comment">// Ajouté plus tard (SE-0471) – optionnel mais recommandé</span>
-    <span class="token keyword">func</span> <span class="token function-definition function">isIsolatingCurrentContext</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Bool</span><span class="token operator">?</span>
+<h4 id="introduction-du-protocole-serialexecutor-et-de-la-m%C3%A9thode-checkisolated" tabindex="-1"><a href="#introduction-du-protocole-serialexecutor-et-de-la-m%C3%A9thode-checkisolated" class="header-anchor">Introduction du protocole SerialExecutor et de la méthode checkIsolated</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">protocol</span> <span class="token class-name">SerialExecutor</span><span class="token punctuation">:</span> <span class="token class-name">Executor</span> <span class="token punctuation">{</span>
+  <span class="token comment">/// Invoked as last resort when the Swift concurrency runtime is performing an isolation</span>
+  <span class="token comment">/// assertion and could not confirm that the current execution context belongs to the</span>
+  <span class="token comment">/// expected executor.</span>
+  <span class="token keyword">func</span> <span class="token function-definition function">checkIsolated</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
 <span class="token punctuation">}</span>
 
-<span class="token comment">// 1. Implémentation du custom SerialExecutor</span>
-<span class="token keyword">final</span> <span class="token keyword">class</span> <span class="token class-name">MySerialQueueExecutor</span><span class="token punctuation">:</span> <span class="token class-name">SerialExecutor</span><span class="token punctuation">,</span> <span class="token attribute atrule">@unchecked</span> <span class="token class-name">Sendable</span> <span class="token punctuation">{</span>
-    <span class="token keyword">private</span> <span class="token keyword">let</span> queue<span class="token punctuation">:</span> <span class="token class-name">DispatchSerialQueue</span>
-    
-    <span class="token keyword">init</span><span class="token punctuation">(</span>label<span class="token punctuation">:</span> <span class="token class-name">String</span> <span class="token operator">=</span> <span class="token string-literal"><span class="token string">"MySerialQueueExecutor"</span></span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
-        <span class="token keyword">self</span><span class="token punctuation">.</span>queue <span class="token operator">=</span> <span class="token class-name">DispatchSerialQueue</span><span class="token punctuation">(</span>label<span class="token punctuation">:</span> label<span class="token punctuation">)</span>
-    <span class="token punctuation">}</span>
-
-    <span class="token keyword">func</span> <span class="token function-definition function">enqueue</span><span class="token punctuation">(</span><span class="token omit keyword">_</span> job<span class="token punctuation">:</span> consuming <span class="token class-name">ExecutorJob</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
-        <span class="token keyword">let</span> unownedJob <span class="token operator">=</span> <span class="token class-name">UnownedJob</span><span class="token punctuation">(</span>job<span class="token punctuation">)</span>
-        <span class="token keyword">let</span> unownedExecutor <span class="token operator">=</span> <span class="token keyword">self</span><span class="token punctuation">.</span><span class="token function">asUnownedSerialExecutor</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
-        queue<span class="token punctuation">.</span><span class="token keyword">async</span> <span class="token punctuation">{</span>
-            unownedJob<span class="token punctuation">.</span><span class="token function">runSynchronously</span><span class="token punctuation">(</span>on<span class="token punctuation">:</span> unownedExecutor<span class="token punctuation">)</span>
-        <span class="token punctuation">}</span>
-    <span class="token punctuation">}</span>
-    
-    <span class="token keyword">func</span> <span class="token function-definition function">asUnownedSerialExecutor</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">UnownedSerialExecutor</span> <span class="token punctuation">{</span>
-        <span class="token class-name">UnownedSerialExecutor</span><span class="token punctuation">(</span>ordinary<span class="token punctuation">:</span> <span class="token keyword">self</span><span class="token punctuation">)</span>
-    <span class="token punctuation">}</span>
-    
-    <span class="token comment">// SE-0424 : Le hook qui résout le problème</span>
-    <span class="token keyword">func</span> <span class="token function-definition function">checkIsolated</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
-        <span class="token comment">// On prouve l'isolation en vérifiant que nous sommes sur la queue dédiée</span>
-        <span class="token function">dispatchPrecondition</span><span class="token punctuation">(</span>condition<span class="token punctuation">:</span> <span class="token punctuation">.</span><span class="token function">onQueue</span><span class="token punctuation">(</span>queue<span class="token punctuation">)</span><span class="token punctuation">)</span>
-    <span class="token punctuation">}</span>
-    
-    <span class="token keyword">func</span> <span class="token function-definition function">isSameExclusiveExecutionContext</span><span class="token punctuation">(</span>other<span class="token punctuation">:</span> <span class="token class-name">MySerialQueueExecutor</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Bool</span> <span class="token punctuation">{</span>
-        <span class="token keyword">self</span><span class="token punctuation">.</span>queue <span class="token operator">===</span> other<span class="token punctuation">.</span>queue
-    <span class="token punctuation">}</span>
-<span class="token punctuation">}</span>
-
-<span class="token comment">// 2. Utilisation dans un Actor</span>
-<span class="token keyword">actor</span> <span class="token class-name">Caplin</span> <span class="token punctuation">{</span>
-    <span class="token keyword">private</span> <span class="token keyword">let</span> executor<span class="token punctuation">:</span> <span class="token class-name">MySerialQueueExecutor</span>
-    <span class="token keyword">var</span> counter<span class="token punctuation">:</span> <span class="token class-name">Int</span> <span class="token operator">=</span> <span class="token number">0</span>
-    
-    <span class="token keyword">init</span><span class="token punctuation">(</span>executor<span class="token punctuation">:</span> <span class="token class-name">MySerialQueueExecutor</span> <span class="token operator">=</span> <span class="token class-name">MySerialQueueExecutor</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
-        <span class="token keyword">self</span><span class="token punctuation">.</span>executor <span class="token operator">=</span> executor
-    <span class="token punctuation">}</span>
-    
-    <span class="token keyword">nonisolated</span> <span class="token keyword">var</span> unownedExecutor<span class="token punctuation">:</span> <span class="token class-name">UnownedSerialExecutor</span> <span class="token punctuation">{</span>
-        executor<span class="token punctuation">.</span><span class="token function">asUnownedSerialExecutor</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
-    <span class="token punctuation">}</span>
-    
-    <span class="token keyword">nonisolated</span> <span class="token keyword">func</span> <span class="token function-definition function">connectFromOutside</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
-        <span class="token comment">// Appel direct via Dispatch (Hors Task Swift)</span>
-        executor<span class="token punctuation">.</span><span class="token function">asUnownedSerialExecutor</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">asUnownedExecutor</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span>enqueue <span class="token punctuation">{</span> <span class="token omit keyword">_</span> <span class="token keyword">in</span> 
-            <span class="token comment">// On simule ici un accès via la queue</span>
-        <span class="token punctuation">}</span>
-        
-        <span class="token comment">// Exemple concret de l'usage de l'API</span>
-        <span class="token comment">// Grâce à checkIsolated(), l'appel suivant ne crashera pas</span>
-        <span class="token keyword">self</span><span class="token punctuation">.</span>assumeIsolated <span class="token punctuation">{</span> <span class="token keyword">actor</span> <span class="token keyword">in</span>
-            <span class="token keyword">actor</span><span class="token punctuation">.</span>counter <span class="token operator">+=</span> <span class="token number">10</span>
-        <span class="token punctuation">}</span>
-    <span class="token punctuation">}</span>
+<span class="token keyword">extension</span> <span class="token class-name">SerialExecutor</span> <span class="token punctuation">{</span>
+  <span class="token keyword">public</span> <span class="token keyword">func</span> <span class="token function-definition function">checkIsolated</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token function">fatalError</span><span class="token punctuation">(</span><span class="token string-literal"><span class="token string">"Incorrect actor executor assumption, expected: </span><span class="token interpolation-punctuation punctuation">\(</span><span class="token interpolation"><span class="token keyword">self</span></span><span class="token interpolation-punctuation punctuation">)</span><span class="token string">"</span></span><span class="token punctuation">)</span>
+  <span class="token punctuation">}</span>
 <span class="token punctuation">}</span>
 </code></pre>
-<p>La proposition résout le problème en ajoutant un point d'ancrage (<code>checkIsolated</code>) que l'exécuteur peut implémenter. Cela permet au runtime de demander à l'exécuteur : "Même si je ne vois pas de <code>Task</code>, peux-tu me confirmer que ce thread est bien celui qui garantit l'isolation de cet <code>actor</code> ?". L'exécuteur peut alors utiliser ses propres mécanismes (comme <code>dispatchPrecondition</code>) pour valider cette hypothèse.</p>
+<p>La proposition ajoute une exigence au protocole <code>SerialExecutor</code> nommée <code>checkIsolated()</code>. Cette méthode sert de "dernier recours" pour le runtime. Si le runtime ne parvient pas à identifier une <code>Task</code> en cours, il appelle <code>checkIsolated()</code> sur l'executor attendu. Si la méthode ne déclenche pas de crash, le runtime considère que l'isolation est validée et l'exécution est considérée comme sécurisée.</p>
+<h4 id="impl%C3%A9mentation-pour-dispatchserialqueue" tabindex="-1"><a href="#impl%C3%A9mentation-pour-dispatchserialqueue" class="header-anchor">Implémentation pour DispatchSerialQueue</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">extension</span> <span class="token class-name">DispatchSerialQueue</span> <span class="token punctuation">{</span> 
+  <span class="token keyword">public</span> <span class="token keyword">func</span> <span class="token function-definition function">checkIsolated</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token comment">// Utilisation de l'API native de Dispatch pour valider l'isolation</span>
+    <span class="token function">dispatchPrecondition</span><span class="token punctuation">(</span>condition<span class="token punctuation">:</span> <span class="token punctuation">.</span><span class="token function">onQueue</span><span class="token punctuation">(</span><span class="token keyword">self</span><span class="token punctuation">)</span><span class="token punctuation">)</span> 
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Pour les cas d'usage courants comme <code>DispatchSerialQueue</code>, l'implémentation de <code>checkIsolated()</code> consiste à déléguer la vérification à l'API existante de Dispatch. Cela permet de faire le pont entre le système de concurrence de Swift et le système de gestion des files d'attente de Dispatch. La proposition résout le problème en permettant aux développeurs de migrer progressivement du code basé sur les queues vers les <code>actor</code> sans briser les vérifications de sécurité lors de l'accès à l'état isolé.</p>
+<h4 id="validation-de-l'isolation-dans-les-fonctions-synchrones" tabindex="-1"><a href="#validation-de-l'isolation-dans-les-fonctions-synchrones" class="header-anchor">Validation de l'isolation dans les fonctions synchrones</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">actor</span> <span class="token class-name">Worker</span> <span class="token punctuation">{</span>
+  <span class="token keyword">var</span> number<span class="token punctuation">:</span> <span class="token class-name">Int</span> 
+  
+  <span class="token keyword">nonisolated</span> <span class="token keyword">func</span> <span class="token function-definition function">canOnlyCallMeWhileIsolatedOnThisInstance</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Int</span> <span class="token punctuation">{</span>
+    <span class="token comment">// La vérification réussira même si appelée via une DispatchSerialQueue</span>
+    <span class="token keyword">self</span><span class="token punctuation">.</span><span class="token function">preconditionIsolated</span><span class="token punctuation">(</span><span class="token string-literal"><span class="token string">"This method must be called while isolated to </span><span class="token interpolation-punctuation punctuation">\(</span><span class="token interpolation"><span class="token keyword">self</span></span><span class="token interpolation-punctuation punctuation">)</span><span class="token string">"</span></span><span class="token punctuation">)</span>
+
+    <span class="token keyword">return</span> <span class="token keyword">self</span><span class="token punctuation">.</span>assumeIsolated <span class="token punctuation">{</span>
+      <span class="token comment">// L'accès est sûr car l'executor a validé l'isolation</span>
+      <span class="token keyword">self</span><span class="token punctuation">.</span>number 
+    <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>L'implémentation de <code>checkIsolated()</code> permet aux fonctions synchrones de bénéficier de la sécurité dynamique. Puisque <code>assumeIsolated</code> n'accepte que des closures synchrones, la vérification de l'executor garantit que l'exécution est isolée avant toute suspension possible, assurant ainsi l'intégrité de l'état de l'acteur.</p>
 
   </div>
 </article>

@@ -121,24 +121,24 @@
 <h2 id="g%C3%A9n%C3%A9r%C3%A9-avec" tabindex="-1"><a href="#g%C3%A9n%C3%A9r%C3%A9-avec" class="header-anchor">Généré avec</a></h2>
 <p>LM Studio/Gemma 4</p>
 <h2 id="disponible-%C3%A0-partir-de" tabindex="-1"><a href="#disponible-%C3%A0-partir-de" class="header-anchor">Disponible à partir de</a></h2>
-<p>Swift 6.0</p>
+<p>Swift 6</p>
 <h2 id="lien" tabindex="-1"><a href="#lien" class="header-anchor">Lien</a></h2>
 <p><a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0410-atomics.md">SE-0410 - Low-Level Atomic Operations ⚛︎</a></p>
 <h2 id="r%C3%A9sum%C3%A9" tabindex="-1"><a href="#r%C3%A9sum%C3%A9" class="header-anchor">Résumé</a></h2>
-<p>Cette proposition introduit un ensemble limité d'opérations atomiques de bas niveau dans la bibliothèque standard via un nouveau module nommé <code>Synchronization</code>. L'objectif est de permettre aux développeurs de systèmes d'implémenter des structures de données concurrentes et des primitives de synchronisation performantes directement en Swift, avec un overhead minimal.</p>
-<p>Les points clés incluent :</p>
-<ul>
-<li><strong>Modèle de mémoire</strong> : Adoption du modèle C/C++ avec des ordonnancements explicites (<code>.relaxed</code>, <code>.acquiring</code>, <code>.releasing</code>, <code>.acquiringAndReleasing</code>, <code>.sequentiallyConsistent</code>).</li>
-<li><strong>Type <code>Atomic&lt;Value&gt;</code></strong> : Un nouveau type non-copiable (<code>~Copyable</code>) qui encapsule une valeur et fournit des opérations sécurisées.</li>
-<li><strong>Protocoles</strong> : Introduction de <code>AtomicRepresentable</code> et <code>AtomicOptionalRepresentable</code> pour mapper les types Swift vers leurs représentations de stockage atomique.</li>
-<li><strong>Sécurité du langage</strong> : Interdiction des liaisons <code>var</code> et des paramètres <code>inout</code> pour les types atomiques afin d'éviter les violations des règles d'exclusivité dynamique et garantir l'atomicité réelle.</li>
-</ul>
+<p>La proposition SE-0410 introduit des opérations atomiques de bas niveau dans la bibliothèque standard via un nouveau module nommé <code>Synchronization</code>. Ces primitives permettent de construire des structures de données concurrentes de manière performante et sans verrou (lock-free) en utilisant les instructions matérielles spécifiques des processeurs.</p>
+<p>Le système repose sur trois piliers :</p>
+<ol>
+<li><strong>Le module <code>Synchronization</code></strong> : Encapsule les primitives pour éviter de polluer l'espace de nom principal de Swift.</li>
+<li><strong>Les <code>Atomic Memory Orderings</code></strong> : Permettent de contrôler la visibilité des écritures et l'ordre des opérations entre les threads (via <code>.relaxed</code>, <code>.acquiring</code>, <code>.releasing</code>, <code>.acquiringAndReleasing</code>, et <code>.sequentiallyConsistent</code>).</li>
+<li><strong>Le type <code>Atomic&lt;Value&gt;</code></strong> : Un type non-copiable (<code>~Copyable</code>) qui fournit des méthodes pour les opérations de lecture, d'écriture, d'échange et de comparaison-échange (<code>compareExchange</code>), ainsi que des opérations spécialisées pour les entiers et les booléens.</li>
+</ol>
+<p>L'architecture utilise également les protocoles <code>AtomicRepresentable</code> et <code>AtomicOptionalRepresentable</code> pour mapper des types Swift vers leurs représentations matérielles atomiques, ainsi que le type <code>WordPair</code> pour gérer les opérations sur des paires de mots (double-word atomics), essentielles pour résoudre le problème ABA.</p>
 <h2 id="exemple" tabindex="-1"><a href="#exemple" class="header-anchor">Exemple</a></h2>
 <h3 id="avant-se-0410" tabindex="-1"><a href="#avant-se-0410" class="header-anchor">Avant SE-0410</a></h3>
-<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token comment">// Utilisation de verrous classiques pour protéger un compteur</span>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token comment">// L'accès partagé à une variable nécessite un verrou ou une file de dispatch</span>
 <span class="token keyword">class</span> <span class="token class-name">Counter</span> <span class="token punctuation">{</span>
-    <span class="token keyword">private</span> <span class="token keyword">var</span> value <span class="token operator">=</span> <span class="token number">0</span>
-    <span class="token keyword">private</span> <span class="token keyword">let</span> lock <span class="token operator">=</span> <span class="token class-name">NSLock</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    <span class="token keyword">var</span> value<span class="token punctuation">:</span> <span class="token class-name">Int</span> <span class="token operator">=</span> <span class="token number">0</span>
+    <span class="token keyword">let</span> lock <span class="token operator">=</span> <span class="token class-name">NSLock</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
 
     <span class="token keyword">func</span> <span class="token function-definition function">increment</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
         lock<span class="token punctuation">.</span><span class="token function">lock</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
@@ -153,19 +153,66 @@
     <span class="token punctuation">}</span>
 <span class="token punctuation">}</span>
 </code></pre>
-<p>L'utilisation de verrous (locks) peut introduire une latence importante et des risques de contention ou de blocage dans les systèmes de haute performance.</p>
+<p>L'utilisation de verrous (locks) pour synchroniser l'accès à une variable simple introduit un coût de performance important en raison du débordement de contexte et de l'attente des threads. Le code est sujet à des problèmes de performance sur les architectures à haute concurrence.</p>
 <h3 id="apr%C3%A8s-se-0410" tabindex="-1"><a href="#apr%C3%A8s-se-0410" class="header-anchor">Après SE-0410</a></h3>
+<h4 id="l'utilisation-du-type-atomic" tabindex="-1"><a href="#l'utilisation-du-type-atomic" class="header-anchor">L'utilisation du type <code>Atomic</code></a></h4>
 <pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">import</span> <span class="token class-name">Synchronization</span>
 
 <span class="token keyword">let</span> counter <span class="token operator">=</span> <span class="token class-name">Atomic</span><span class="token operator">&lt;</span><span class="token class-name">Int</span><span class="token operator">&gt;</span><span class="token punctuation">(</span><span class="token number">0</span><span class="token punctuation">)</span>
 
-<span class="token comment">// Incrémentation atomique sans verrou</span>
+<span class="token comment">// Opération d'addition atomique spécialisée</span>
 counter<span class="token punctuation">.</span><span class="token function">wrappingAdd</span><span class="token punctuation">(</span><span class="token number">1</span><span class="token punctuation">,</span> ordering<span class="token punctuation">:</span> <span class="token punctuation">.</span>relaxed<span class="token punctuation">)</span>
 
-<span class="token comment">// Lecture atomique</span>
-<span class="token keyword">let</span> currentValue <span class="token operator">=</span> counter<span class="token punctuation">.</span><span class="token function">load</span><span class="token punctuation">(</span>ordering<span class="token punctuation">:</span> <span class="token punctuation">.</span>relaxed<span class="token punctuation">)</span>
+<span class="token comment">// Chargement atomique</span>
+<span class="token keyword">let</span> value <span class="token operator">=</span> counter<span class="token punctuation">.</span><span class="token function">load</span><span class="token punctuation">(</span>ordering<span class="token punctuation">:</span> <span class="token punctuation">.</span>relaxed<span class="token punctuation">)</span>
+
+<span class="token comment">// Comparaison et échange (Compare-and-swap)</span>
+<span class="token keyword">let</span> <span class="token punctuation">(</span>exchanged<span class="token punctuation">,</span> original<span class="token punctuation">)</span> <span class="token operator">=</span> counter<span class="token punctuation">.</span><span class="token function">compareExchange</span><span class="token punctuation">(</span>
+    expected<span class="token punctuation">:</span> <span class="token number">0</span><span class="token punctuation">,</span>
+    desired<span class="token punctuation">:</span> <span class="token number">1</span><span class="token punctuation">,</span>
+    ordering<span class="token punctuation">:</span> <span class="token punctuation">.</span>sequentiallyConsistent
+<span class="token punctuation">)</span>
 </code></pre>
-<p>L'utilisation d'opérations atomiques permet d'effectuer des mutations sur un compteur de manière efficace et sans verrou, en utilisant directement les instructions CPU appropriées.</p>
+<p>Le type <code>Atomic&lt;Value&gt;</code> permet d'effectuer des mutations directement sur la mémoire de manière atomique. Les méthodes spécialisées comme <code>wrappingAdd</code> optimisent les opérations courantes pour qu'elles correspondent à des instructions CPU uniques, éliminant le besoin de verrou.</p>
+<h4 id="la-gestion-des-types-optionnels-atomiques" tabindex="-1"><a href="#la-gestion-des-types-optionnels-atomiques" class="header-anchor">La gestion des types optionnels atomiques</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">import</span> <span class="token class-name">Synchronization</span>
+
+<span class="token keyword">let</span> pointer <span class="token operator">=</span> <span class="token class-name">Atomic</span><span class="token operator">&lt;</span><span class="token class-name">UnsafeMutableRawPointer</span><span class="token operator">&gt;</span><span class="token punctuation">(</span><span class="token nil constant">nil</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Stockage atomique d'un pointeur</span>
+<span class="token keyword">if</span> <span class="token keyword">let</span> original <span class="token operator">=</span> pointer<span class="token punctuation">.</span><span class="token function">exchange</span><span class="token punctuation">(</span>newPtr<span class="token punctuation">,</span> ordering<span class="token punctuation">:</span> <span class="token punctuation">.</span>releasing<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token comment">// Gérer l'ancien pointeur si nécessaire</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Le protocole <code>AtomicOptionalRepresentable</code> permet de manipuler des <code>Optional</code> de manière atomique, ce qui est crucial pour la gestion de la mémoire dans les structures de données sans verrou (lock-free), où un pointeur peut passer de <code>nil</code> à une adresse mémoire de façon indivisible.</p>
+<h4 id="l'utilisation-de-wordpair-pour-le-probl%C3%A8me-aba" tabindex="-1"><a href="#l'utilisation-de-wordpair-pour-le-probl%C3%A8me-aba" class="header-anchor">L'utilisation de <code>WordPair</code> pour le problème ABA</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">import</span> <span class="token class-name">Synchronization</span>
+
+<span class="token comment">// WordPair permet de combiner deux mots pour une opération atomique double</span>
+<span class="token keyword">let</span> pair <span class="token operator">=</span> <span class="token class-name">WordPair</span><span class="token punctuation">(</span>first<span class="token punctuation">:</span> <span class="token number">100</span><span class="token punctuation">,</span> second<span class="token punctuation">:</span> <span class="token number">1</span><span class="token punctuation">)</span>
+<span class="token keyword">let</span> atomicPair <span class="token operator">=</span> <span class="token class-name">Atomic</span><span class="token operator">&lt;</span><span class="token class-name">WordPair</span><span class="token operator">&gt;</span><span class="token punctuation">(</span>pair<span class="token punctuation">)</span>
+
+<span class="token comment">// Utilisation pour éviter que la réutilisation d'une adresse mémoire </span>
+<span class="token comment">// ne simule un état identique (problème ABA)</span>
+</code></pre>
+<p>Le type <code>WordPair</code> fournit une abstraction sur les opérations "double-word" du matériel. En utilisant le second mot comme un compteur de version, les développeurs peuvent garantir qu'une valeur n'a pas été modifiée et remise dans le même état entre deux lectures, résolvant ainsi le problème ABA.</p>
+<h4 id="l'initialisation-paresseuse-avec-atomiclazyreference" tabindex="-1"><a href="#l'initialisation-paresseuse-avec-atomiclazyreference" class="header-anchor">L'initialisation paresseuse avec <code>AtomicLazyReference</code></a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">import</span> <span class="token class-name">Synchronization</span>
+
+<span class="token keyword">class</span> <span class="token class-name">ResourceManager</span> <span class="token punctuation">{</span>
+    <span class="token keyword">private</span> <span class="token keyword">let</span> _resource <span class="token operator">=</span> <span class="token class-name">AtomicLazyReference</span><span class="token operator">&lt;</span><span class="token class-name">HeavyResource</span><span class="token operator">&gt;</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+    <span class="token keyword">var</span> resource<span class="token punctuation">:</span> <span class="token class-name">HeavyResource</span> <span class="token punctuation">{</span>
+        <span class="token keyword">if</span> <span class="token keyword">let</span> existing <span class="token operator">=</span> _resource<span class="token punctuation">.</span><span class="token function">load</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+            <span class="token keyword">return</span> existing
+        <span class="token punctuation">}</span>
+        <span class="token keyword">let</span> new <span class="token operator">=</span> <span class="token class-name">HeavyResource</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+        <span class="token keyword">return</span> _resource<span class="token punctuation">.</span><span class="token function">storeIfNil</span><span class="token punctuation">(</span>new<span class="token punctuation">)</span>
+    <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p><code>AtomicLazyReference</code> permet une initialisation unique et sûre d'une instance, même lorsqu'elle est appelée simultanément par plusieurs threads, garantissant qu'une seule instance est créée et stockée de manière atomique.</p>
+<p>La proposition résout les limites de synchronisation de Swift en offrant un contrôle granulaire sur l'ordre mémoire et en exploitant directement la puissance des instructions CPU pour les opérations critiques, tout en garantissant la sécurité via un système de types strict qui interdit les accès mutables (<code>var</code>) non protégés.</p>
 
   </div>
 </article>

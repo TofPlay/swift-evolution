@@ -121,46 +121,78 @@
 <h2 id="g%C3%A9n%C3%A9r%C3%A9-avec" tabindex="-1"><a href="#g%C3%A9n%C3%A9r%C3%A9-avec" class="header-anchor">Généré avec</a></h2>
 <p>LM Studio/Gemma 4</p>
 <h2 id="disponible-%C3%A0-partir-de" tabindex="-1"><a href="#disponible-%C3%A0-partir-de" class="header-anchor">Disponible à partir de</a></h2>
-<p>Swift 6.0</p>
+<p>Swift 6</p>
 <h2 id="lien" tabindex="-1"><a href="#lien" class="header-anchor">Lien</a></h2>
 <p><a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0430-transferring-parameters-and-results.md">SE-0430 - sending parameter and result values</a></p>
 <h2 id="r%C3%A9sum%C3%A9" tabindex="-1"><a href="#r%C3%A9sum%C3%A9" class="header-anchor">Résumé</a></h2>
-<p>La proposition introduit le mot-clé <code>sending</code> pour les paramètres et les résultats de fonction. Cette fonctionnalité permet de marquer explicitement qu'une valeur (même de type non <code>Sendable</code>) possède la capacité d'être transférée entre différents domaines d'isolation (comme d'un contexte <code>nonisolated</code> vers un <code>actor</code>).</p>
-<p>Techniquement, l'utilisation de <code>sending</code> garantit que la valeur est dans une "région déconnectée" au moment de la transition. Cela signifie que le langage s'assure que la valeur ne sera plus utilisée dans le contexte d'origine avant d'être utilisée dans le nouveau contexte, évitant ainsi les violations de l'isolation et les data races.</p>
+<p>La proposition SE-0430 introduit le mot-clé <code>sending</code> pour permettre le transfert sécurisé de valeurs non-<code>Sendable</code> à travers les frontières d'isolation (par exemple, d'une tâche vers un <code>actor</code>). Elle permet de spécifier explicitement que les paramètres d'une fonction ou ses résultats sont capables d'être déplacés vers un autre domaine d'isolation en garantissant qu'ils résident dans une région isolée et déconnectée.</p>
 <h2 id="exemple" tabindex="-1"><a href="#exemple" class="header-anchor">Exemple</a></h2>
 <h3 id="avant-se-0430" tabindex="-1"><a href="#avant-se-0430" class="header-anchor">Avant SE-0430</a></h3>
 <pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">class</span> <span class="token class-name">NonSendable</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
 
-<span class="token attribute atrule">@MainActor</span> 
-<span class="token keyword">func</span> <span class="token function-definition function">main</span><span class="token punctuation">(</span>ns<span class="token punctuation">:</span> <span class="token class-name">NonSendable</span><span class="token punctuation">)</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+<span class="token attribute atrule">@MainActor</span> <span class="token keyword">func</span> <span class="token function-definition function">main</span><span class="token punctuation">(</span>ns<span class="token punctuation">:</span> <span class="token class-name">NonSendable</span><span class="token punctuation">)</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
 
-<span class="token keyword">func</span> <span class="token function-definition function">trySend</span><span class="token punctuation">(</span>ns<span class="token punctuation">:</span> <span class="token class-name">NonSendable</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token punctuation">{</span> 
-    <span class="token comment">// error: sending 'ns' can result in data races.</span>
-    <span class="token comment">// On ne peut pas envoyer un type non-Sendable vers un acteur</span>
-    <span class="token comment">// car le compilateur craint que 'ns' soit utilisé après l'appel.</span>
-    <span class="token keyword">await</span> <span class="token function">main</span><span class="token punctuation">(</span>ns<span class="token punctuation">:</span> ns<span class="token punctuation">)</span> 
+<span class="token keyword">func</span> <span class="token function-definition function">trySend</span><span class="token punctuation">(</span>ns<span class="token punctuation">:</span> <span class="token class-name">NonSendable</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token punctuation">{</span>
+  <span class="token comment">// Erreur de compilation : l'envoi de 'ns' peut provoquer une data race</span>
+  <span class="token keyword">await</span> <span class="token function">main</span><span class="token punctuation">(</span>ns<span class="token punctuation">:</span> ns<span class="token punctuation">)</span>
 <span class="token punctuation">}</span>
 </code></pre>
-<p>Le comportement par défaut de Swift est de protéger l'isolation. Si vous essayez de passer un type qui n'est pas <code>Sendable</code> (un type qui ne peut pas être partagé en toute sécurité entre plusieurs threads) à travers une frontière d'isolation (comme un <code>actor</code>), le compilateur génère une erreur. Cela empêche de passer un objet qui pourrait être modifié simultanément par le thread d'origine et le thread de l'acteur.</p>
+<p>La limitation réside dans le fait que pour les types non-<code>Sendable</code>, le système ne peut pas garantir que l'appelant et le receveur n'utiliseront pas la valeur simultanément. Sans mécanisme de transfert explicite, une valeur non-<code>Sendable</code> reste liée à son domaine d'origine, empêchant son passage vers un <code>actor</code> ou une tâche différente, même si le développeur sait que la valeur n'est plus utilisée par l'appelant.</p>
 <h3 id="apr%C3%A8s-se-0430" tabindex="-1"><a href="#apr%C3%A8s-se-0430" class="header-anchor">Après SE-0430</a></h3>
+<h4 id="param%C3%A8tres-et-r%C3%A9sultats-avec-sending" tabindex="-1"><a href="#param%C3%A8tres-et-r%C3%A9sultats-avec-sending" class="header-anchor">Paramètres et résultats avec <code>sending</code></a></h4>
 <pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">class</span> <span class="token class-name">NonSendable</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
 
-<span class="token attribute atrule">@MainActor</span> 
-<span class="token keyword">func</span> <span class="token function-definition function">main</span><span class="token punctuation">(</span>ns<span class="token punctuation">:</span> <span class="token class-name">NonSendable</span><span class="token punctuation">)</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+<span class="token attribute atrule">@MainActor</span> <span class="token keyword">func</span> <span class="token function-definition function">acceptSend</span><span class="token punctuation">(</span><span class="token omit keyword">_</span><span class="token punctuation">:</span> sending <span class="token class-name">NonSendable</span><span class="token punctuation">)</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
 
-<span class="token comment">// Le mot-clé 'sending' indique que le paramètre 'ns' </span>
-<span class="token comment">// est transféré et ne sera plus utilisé dans le contexte appelant.</span>
-<span class="token keyword">func</span> <span class="token function-definition function">trySend</span><span class="token punctuation">(</span>ns<span class="token punctuation">:</span> sending <span class="token class-name">NonSendable</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token punctuation">{</span> 
-    <span class="token keyword">await</span> <span class="token function">main</span><span class="token punctuation">(</span>ns<span class="token punctuation">:</span> ns<span class="token punctuation">)</span> 
+<span class="token keyword">func</span> <span class="token function-definition function">sendToMain</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token punctuation">{</span>
+    <span class="token keyword">let</span> ns <span class="token operator">=</span> <span class="token class-name">NonSendable</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    <span class="token comment">// Le paramètre est marqué 'sending', le système vérifie l'isolation</span>
+    <span class="token keyword">await</span> <span class="token function">acceptSend</span><span class="token punctuation">(</span>ns<span class="token punctuation">)</span>
+    
+    <span class="token comment">// Erreur : 'ns' ne peut plus être utilisée ici car elle a été transférée</span>
 <span class="token punctuation">}</span>
 
-<span class="token keyword">func</span> <span class="token function-definition function">call</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token punctuation">{</span>
-    <span class="token keyword">let</span> ns <span class="token operator">=</span> <span class="token class-name">NonSendable</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
-    <span class="token keyword">await</span> <span class="token function">trySend</span><span class="token punctuation">(</span>ns<span class="token punctuation">:</span> ns<span class="token punctuation">)</span>
-    <span class="token comment">// Ici, l'utilisation de 'ns' serait interdite car elle a été "envoyée"</span>
+<span class="token keyword">func</span> <span class="token function-definition function">getNonSendable</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> sending <span class="token class-name">NonSendable</span> <span class="token punctuation">{</span>
+    <span class="token keyword">return</span> <span class="token class-name">NonSendable</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+
+<span class="token attribute atrule">@MainActor</span> <span class="token keyword">func</span> <span class="token function-definition function">onMain</span><span class="token punctuation">(</span><span class="token omit keyword">_</span><span class="token punctuation">:</span> <span class="token class-name">NonSendable</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token punctuation">}</span>
+
+<span class="token keyword">nonisolated</span> <span class="token keyword">func</span> <span class="token function-definition function">f</span><span class="token punctuation">(</span>ns<span class="token punctuation">:</span> <span class="token class-name">NonSendable</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token punctuation">{</span>
+    <span class="token keyword">let</span> val <span class="token operator">=</span> <span class="token function">getNonSendable</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token comment">// val est dans une région déconnectée</span>
+    <span class="token keyword">await</span> <span class="token function">onMain</span><span class="token punctuation">(</span>val<span class="token punctuation">)</span> <span class="token comment">// Le transfert vers le MainActor est autorisé</span>
 <span class="token punctuation">}</span>
 </code></pre>
-<p>La proposition résout ce problème en permettant de déclarer l'intention du développeur. Avec <code>sending</code>, le développeur certifie au compilateur que la valeur sera "déconnectée" de son contexte actuel. Le compilateur vérifie alors que le développeur ne tente pas d'utiliser la valeur après l'avoir envoyée, permettant ainsi un transfert sécurisé de types non <code>Sendable</code> entre des domaines d'isolation différents sans risque de data race.</p>
+<p>Le mot-clé <code>sending</code> appliqué à un paramètre exige que l'argument appartienne à une région déconnectée lors de l'appel. Le receveur acquiert alors la capacité de transférer cette valeur vers un autre domaine d'isolation. Pour un résultat, le mot-clé garantit que la fonction renvoie une valeur appartenant à une région isolée, permettant ainsi au receveur de la transférer en toute sécurité.</p>
+<h4 id="sous-typage-des-fonctions" tabindex="-1"><a href="#sous-typage-des-fonctions" class="header-anchor">Sous-typage des fonctions</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">protocol</span> P1 <span class="token punctuation">{</span>
+    <span class="token keyword">func</span> <span class="token function-definition function">requirement</span><span class="token punctuation">(</span><span class="token omit keyword">_</span><span class="token punctuation">:</span> sending <span class="token class-name">NonSendable</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> sending <span class="token class-name">NonSendable</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">struct</span> <span class="token class-name">X</span><span class="token punctuation">:</span> P1 <span class="token punctuation">{</span>
+    <span class="token comment">// L'implémentation peut être plus restrictive ou moins restrictive selon la position</span>
+    <span class="token keyword">func</span> <span class="token function-definition function">requirement</span><span class="token punctuation">(</span><span class="token omit keyword">_</span> ns<span class="token punctuation">:</span> <span class="token class-name">NonSendable</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">NonSendable</span> <span class="token punctuation">{</span>
+        <span class="token keyword">return</span> <span class="token class-name">NonSendable</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p><code>sending</code> est contravariant en position de paramètre (une fonction acceptant un paramètre normal peut accepter un <code>sending T</code>) et covariant en position de résultat (une fonction renvoyant un <code>sending T</code> peut être traitée comme renvoyant un simple <code>T</code>). Cela permet une intégration fluide dans les protocoles et les hiérarchies de fonctions.</p>
+<h4 id="param%C3%A8tres-inout-sending" tabindex="-1"><a href="#param%C3%A8tres-inout-sending" class="header-anchor">Paramètres <code>inout sending</code></a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">func</span> <span class="token function-definition function">update</span><span class="token operator">&lt;</span><span class="token class-name">T</span><span class="token operator">&gt;</span><span class="token punctuation">(</span><span class="token omit keyword">_</span> value<span class="token punctuation">:</span> <span class="token keyword">inout</span> sending <span class="token class-name">T</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token punctuation">{</span>
+    <span class="token comment">// La valeur doit être déconnectée à l'entrée et à la sortie</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>L'utilisation de <code>inout sending</code> exige que la valeur soit dans une région déconnectée lors de l'entrée de la fonction et qu'elle le soit également lors de la sortie. Cela permet de manipuler des valeurs non-<code>Sendable</code> au sein d'une fonction tout en conservant la capacité de les transférer via l'argument <code>inout</code>.</p>
+<h4 id="adoption-dans-la-biblioth%C3%A8que-de-concurrence" tabindex="-1"><a href="#adoption-dans-la-biblioth%C3%A8que-de-concurrence" class="header-anchor">Adoption dans la bibliothèque de Concurrence</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token comment">// Utilisation avec les continuation</span>
+<span class="token keyword">let</span> ns <span class="token operator">=</span> <span class="token keyword">await</span> withCheckedContinuation <span class="token punctuation">{</span> <span class="token punctuation">(</span>continuation<span class="token punctuation">:</span> <span class="token punctuation">(</span>sending <span class="token class-name">NonSendable</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Void</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> sending <span class="token class-name">NonSendable</span> <span class="token keyword">in</span>
+    <span class="token keyword">let</span> val <span class="token operator">=</span> <span class="token class-name">NonSendable</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    continuation<span class="token punctuation">.</span><span class="token function">resume</span><span class="token punctuation">(</span>returning<span class="token punctuation">:</span> val<span class="token punctuation">)</span>
+    <span class="token keyword">return</span> val
+<span class="token punctuation">}</span>
+</code></pre>
+<p>La proposition étend les capacités de transfert aux API fondamentales de la bibliothèque de Concurrence, comme <code>CheckedContinuation</code> et <code>UnsafeContinuation</code>. Cela permet de passer des types non-<code>Sendable</code> des domaines d'isolation vers le contexte appelant via <code>resume(returning:)</code> sans exiger que le type lui-même soit <code>Sendable</code>.</p>
+<p>La proposition résout le problème en remplaçant l'exigence stricte de conformité <code>Sendable</code> par une preuve de "déconnexion" de la région de la valeur, permettant une communication sûre entre domaines d'isolation pour des types complexes ou non-thread-safe par nature.</p>
 
   </div>
 </article>

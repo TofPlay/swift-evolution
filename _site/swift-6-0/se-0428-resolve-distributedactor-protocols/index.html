@@ -121,50 +121,83 @@
 <h2 id="g%C3%A9n%C3%A9r%C3%A9-avec" tabindex="-1"><a href="#g%C3%A9n%C3%A9r%C3%A9-avec" class="header-anchor">Généré avec</a></h2>
 <p>LM Studio/Gemma 4</p>
 <h2 id="disponible-%C3%A0-partir-de" tabindex="-1"><a href="#disponible-%C3%A0-partir-de" class="header-anchor">Disponible à partir de</a></h2>
-<p>Swift 6.0</p>
+<p>Swift 6</p>
 <h2 id="lien" tabindex="-1"><a href="#lien" class="header-anchor">Lien</a></h2>
 <p><a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0428-resolve-distributed-actor-protocols.md">SE-0428 - Resolve DistributedActor protocols</a></p>
 <h2 id="r%C3%A9sum%C3%A9" tabindex="-1"><a href="#r%C3%A9sum%C3%A9" class="header-anchor">Résumé</a></h2>
-<p>Cette proposition introduit la possibilité d'utiliser des protocoles <code>DistributedActor</code> comme interface de communication dans des architectures client/serveur, où le client ne possède pas la connaissance de l'implémentation concrète de l'acteur.</p>
-<p>La solution repose sur trois piliers :</p>
+<p>La proposition SE-0428 introduit des mécanismes permettant d'utiliser les <code>distributed actor</code> dans des architectures de type client/serveur, où le client ne possède pas connaissance de l'implémentation concrète du serveur. Cette évolution repose sur l'utilisation de macros, la généralisation des systèmes d'acteurs et une amélioration de la métadonnée des méthodes distribuées.</p>
+<h2 id="r%C3%A9sum%C3%A9-technique" tabindex="-1"><a href="#r%C3%A9sum%C3%A9-technique" class="header-anchor">Résumé technique</a></h2>
+<p>La proposition introduit trois évolutions majeures :</p>
 <ol>
-<li><strong>La macro <code>@Resolvable</code></strong> : Elle permet de transformer un protocole en une interface utilisable par un client en générant un type "stub" (préfixé par <code>$</code>) capable de résoudre un acteur distant via son <code>ID</code>.</li>
-<li><strong>Généricité de l'ActorSystem</strong> : Permet aux acteurs distribués d'être génériques sur leur système d'acteurs, en introduisant un type associé principal pour la <code>SerializationRequirement</code>, garantissant la sécurité lors de la sérialisation des types.</li>
-<li><strong>Extension de la métadonnée distribuée</strong> : Permet de lier les méthodes de protocoles à leur implémentation concrète via l'identifiant <code>RemoteCallTarget</code>, facilitant le routage des appels distants vers les méthodes réelles sur le nœud destinataire.</li>
+<li><strong>La macro <code>@Resolvable</code></strong> : Elle permet d'attacher une capacité de résolution à un <code>protocol</code> contraint par <code>DistributedActor</code>. Cette macro génère un type "stub" (préfixé par <code>$</code>) qui permet au client d'appeler la méthode <code>resolve(id:using:)</code> sur le protocole pour obtenir une référence distante, sans connaître la <code>class</code> ou le <code>actor</code> concret.</li>
+<li><strong>Généricité de l'<code>ActorSystem</code></strong> : Le protocole <code>DistributedActorSystem</code> adopte un <em>primary associated type</em> pour sa <code>SerializationRequirement</code>. Cela permet aux <code>distributed actor</code> et aux <code>protocol</code> d'être génériques sur leur système d'acteurs tout en garantissant à la compilation que les types passés aux méthodes respectent les contraintes de sérialisation.</li>
+<li><strong>Métadonnées de résolution basées sur le protocole</strong> : Le système de rendu des appels distants est amélioré pour que l'identifiant de l'appel (<code>RemoteCallTarget</code>) puisse utiliser l'identifiant de la méthode du <code>protocol</code> plutôt que celui de l'implémentation concrète. Cela permet une désignation stable de l'API de manière agnostique à l'implémentation.</li>
 </ol>
-<h2 id="exemple" tabindex="-1"><a href="#exemple" class="header-anchor">Exemple</a></h2>
 <h3 id="avant-se-0428" tabindex="-1"><a href="#avant-se-0428" class="header-anchor">Avant SE-0428</a></h3>
 <pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">import</span> <span class="token class-name">Distributed</span>
 <span class="token keyword">import</span> <span class="token class-name">DistributedCluster</span> 
 
 <span class="token keyword">protocol</span> <span class="token class-name">Greeter</span><span class="token punctuation">:</span> <span class="token class-name">DistributedActor</span> <span class="token punctuation">{</span>
-    distributed <span class="token keyword">func</span> <span class="token function-definition function">greet</span><span class="token punctuation">(</span>name<span class="token punctuation">:</span> <span class="token class-name">String</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">String</span>
+  distributed <span class="token keyword">func</span> <span class="token function-definition function">greet</span><span class="token punctuation">(</span>name<span class="token punctuation">:</span> <span class="token class-name">String</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">String</span>
 <span class="token punctuation">}</span>
 
 distributed <span class="token keyword">actor</span> <span class="token class-name">EnglishGreeter</span><span class="token punctuation">:</span> <span class="token class-name">Greeter</span> <span class="token punctuation">{</span>
-    <span class="token keyword">typealias</span> <span class="token class-name">ActorSystem</span> <span class="token operator">=</span> <span class="token class-name">ClusterSystem</span>
-    <span class="token keyword">func</span> <span class="token function-definition function">greet</span><span class="token punctuation">(</span>name<span class="token punctuation">:</span> <span class="token class-name">String</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">String</span> <span class="token punctuation">{</span> <span class="token string-literal"><span class="token string">"Hello, </span><span class="token interpolation-punctuation punctuation">\(</span><span class="token interpolation">name</span><span class="token interpolation-punctuation punctuation">)</span><span class="token string">!"</span></span> <span class="token punctuation">}</span>
+  <span class="token keyword">typealias</span> <span class="token class-name">ActorSystem</span> <span class="token operator">=</span> <span class="token class-name">ClusterSystem</span>
+  
+  <span class="token keyword">func</span> <span class="token function-definition function">greet</span><span class="token punctuation">(</span>name<span class="token punctuation">:</span> <span class="token class-name">String</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">String</span> <span class="token punctuation">{</span>
+    <span class="token string-literal"><span class="token string">"Hello, </span><span class="token interpolation-punctuation punctuation">\(</span><span class="token interpolation">name</span><span class="token interpolation-punctuation punctuation">)</span><span class="token string">!"</span></span>
+  <span class="token punctuation">}</span>
 <span class="token punctuation">}</span>
 
 <span class="token keyword">let</span> system<span class="token punctuation">:</span> <span class="token class-name">ClusterSystem</span> <span class="token operator">=</span> <span class="token operator">...</span>
-<span class="token keyword">let</span> knownID<span class="token punctuation">:</span> <span class="token class-name">EnglishGreeter</span><span class="token punctuation">.</span><span class="token constant">ID</span> <span class="token operator">=</span> <span class="token comment">/* obtained ID */</span>
+<span class="token keyword">let</span> knownID<span class="token punctuation">:</span> <span class="token class-name">EnglishGreeter</span><span class="token punctuation">.</span><span class="token constant">ID</span> <span class="token operator">=</span> <span class="token comment">/* ... */</span>
+<span class="token comment">// Le client doit connaître EnglishGreeter pour résoudre l'acteur</span>
 <span class="token keyword">let</span> remote<span class="token punctuation">:</span> <span class="token class-name">EnglishGreeter</span> <span class="token operator">=</span> <span class="token keyword">try</span> <span class="token class-name">EnglishGreeter</span><span class="token punctuation">.</span><span class="token function">resolve</span><span class="token punctuation">(</span>id<span class="token punctuation">:</span> knownID<span class="token punctuation">,</span> using<span class="token punctuation">:</span> system<span class="token punctuation">)</span>
 <span class="token keyword">let</span> greeting <span class="token operator">=</span> <span class="token keyword">try</span> <span class="token keyword">await</span> remote<span class="token punctuation">.</span><span class="token function">greet</span><span class="token punctuation">(</span>name<span class="token punctuation">:</span> <span class="token string-literal"><span class="token string">"Caplin"</span></span><span class="token punctuation">)</span>
 </code></pre>
-<p>L'implémentation actuelle oblige le client à connaître et à importer le type concret <code>EnglishGreeter</code>. Cela rend la séparation client/serveur difficile car les deux applications doivent partager les mêmes binaires ou modules contenant les implémentations concrètes.</p>
+<p>L'utilisation des <code>distributed actors</code> impose une contrainte de partage de code importante. Pour résoudre un acteur distant, le client doit impérativement connaître le type concret (<code>EnglishGreeter</code>) qui implémente le protocole. Dans un modèle client/serveur, cela signifie que le module client doit importer les bibliothèques ou les implémentations spécifiques du serveur, brisant ainsi l'isolation voulue entre l'interface (API) et l'implémentation.</p>
 <h3 id="apr%C3%A8s-se-0428" tabindex="-1"><a href="#apr%C3%A8s-se-0428" class="header-anchor">Après SE-0428</a></h3>
+<h4 id="utilisation-de-la-macro-%40resolvable-pour-l'isolation-des-modules" tabindex="-1"><a href="#utilisation-de-la-macro-%40resolvable-pour-l'isolation-des-modules" class="header-anchor">Utilisation de la macro <code>@Resolvable</code> pour l'isolation des modules</a></h4>
 <pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">import</span> <span class="token class-name">Distributed</span>
 
-<span class="token attribute atrule">@Resolvable</span> 
+<span class="token comment">// Module API (partagé entre Client et Server)</span>
+<span class="token attribute atrule">@Resolvable</span>
 <span class="token keyword">protocol</span> <span class="token class-name">Greeter</span><span class="token punctuation">:</span> <span class="token class-name">DistributedActor</span> <span class="token keyword">where</span> <span class="token class-name">ActorSystem</span><span class="token punctuation">:</span> <span class="token class-name">DistributedActorSystem</span><span class="token operator">&lt;</span>any <span class="token class-name">Codable</span><span class="token operator">&gt;</span> <span class="token punctuation">{</span>
-    distributed <span class="token keyword">func</span> <span class="token function-definition function">greet</span><span class="token punctuation">(</span>name<span class="token punctuation">:</span> <span class="token class-name">String</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">String</span>
+  distributed <span class="token keyword">func</span> <span class="token function-definition function">greet</span><span class="token punctuation">(</span>name<span class="token punctuation">:</span> <span class="token class-name">String</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">String</span>
 <span class="token punctuation">}</span>
 
-<span class="token comment">// Dans le module Client</span>
-<span class="token keyword">let</span> greeter <span class="token operator">=</span> <span class="token keyword">try</span> $<span class="token class-name">Greeter</span><span class="token punctuation">.</span><span class="token function">resolve</span><span class="token punctuation">(</span>id<span class="token punctuation">:</span> id<span class="token punctuation">,</span> using<span class="token punctuation">:</span> clusterSystem<span class="token punctuation">)</span>
+<span class="token comment">// Module Client (ne connaît QUE le protocole Greeter)</span>
+<span class="token keyword">let</span> clusterSystem<span class="token punctuation">:</span> <span class="token class-name">ClusterSystem</span> <span class="token operator">=</span> <span class="token operator">...</span>
+<span class="token keyword">let</span> knownID<span class="token punctuation">:</span> <span class="token class-name">Greeter</span><span class="token punctuation">.</span><span class="token constant">ID</span> <span class="token operator">=</span> <span class="token comment">/* ... */</span>
+<span class="token comment">// Utilisation du type généré '$Greeter' pour la résolution</span>
+<span class="token keyword">let</span> greeter <span class="token operator">=</span> <span class="token keyword">try</span> $<span class="token class-name">Greeter</span><span class="token punctuation">.</span><span class="token function">resolve</span><span class="token punctuation">(</span>id<span class="token punctuation">:</span> knownID<span class="token punctuation">,</span> using<span class="token punctuation">:</span> clusterSystem<span class="token punctuation">)</span>
 <span class="token keyword">let</span> greeting <span class="token operator">=</span> <span class="token keyword">try</span> <span class="token keyword">await</span> greeter<span class="token punctuation">.</span><span class="token function">greet</span><span class="token punctuation">(</span>name<span class="token punctuation">:</span> <span class="token string-literal"><span class="token string">"Caplin"</span></span><span class="token punctuation">)</span>
 </code></pre>
-<p>L'introduction de la macro <code>@Resolvable</code> permet de générer un type "stub" <code>$Greeter</code>. Le client peut ainsi utiliser ce stub pour résoudre un acteur distant via son protocole seul, sans avoir connaissance de l'implémentation concrète (le module serveur), permettant une véritable séparation des responsabilités.</p>
+<p>La macro <code>@Resolvable</code> génère un type <code>distributed actor $Greeter</code> qui sert de substitut (stub). Le client peut ainsi appeler <code>resolve</code> sur ce stub. Cela permet de séparer l'API (le protocole) de l'implémentation (le serveur), permettant au client de rester léger et de ne dépendre que de la définition des méthodes sans aucune connaissance du code métier du serveur.</p>
+<h4 id="g%C3%A9n%C3%A9ralisation-de-l'actorsystem" tabindex="-1"><a href="#g%C3%A9n%C3%A9ralisation-de-l'actorsystem" class="header-anchor">Généralisation de l'ActorSystem</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">import</span> <span class="token class-name">Distributed</span>
+
+<span class="token comment">// Le distributed actor est désormais générique sur son ActorSystem</span>
+distributed <span class="token keyword">actor</span> <span class="token class-name">DistributedAsyncSequence</span><span class="token operator">&lt;</span><span class="token class-name">Element</span><span class="token punctuation">,</span> <span class="token class-name">ActorSystem</span><span class="token operator">&gt;</span> 
+  <span class="token keyword">where</span> <span class="token class-name">Element</span><span class="token punctuation">:</span> <span class="token class-name">Sendable</span> <span class="token operator">&amp;</span> <span class="token class-name">Codable</span><span class="token punctuation">,</span>
+        <span class="token class-name">ActorSystem</span><span class="token punctuation">:</span> <span class="token class-name">DistributedActorSystem</span><span class="token operator">&lt;</span>any <span class="token class-name">Codable</span><span class="token operator">&gt;</span> <span class="token punctuation">{</span> 
+  
+  distributed <span class="token keyword">func</span> <span class="token function-definition function">exampleNextElement</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token keyword">throws</span> <span class="token operator">-&gt;</span> <span class="token class-name">Element</span><span class="token operator">?</span> <span class="token punctuation">{</span> 
+    <span class="token comment">// Implémentation générique</span>
+    <span class="token keyword">return</span> <span class="token nil constant">nil</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+
+<span class="token comment">// Le protocole peut aussi être générique sur l'ActorSystem</span>
+<span class="token keyword">protocol</span> <span class="token class-name">DistributedAsyncSequence</span><span class="token punctuation">:</span> <span class="token class-name">DistributedActor</span> 
+    <span class="token keyword">where</span> <span class="token class-name">ActorSystem</span><span class="token punctuation">:</span> <span class="token class-name">DistributedActorSystem</span><span class="token operator">&lt;</span>any <span class="token class-name">Codable</span><span class="token operator">&gt;</span> <span class="token punctuation">{</span>
+  <span class="token keyword">associatedtype</span> <span class="token class-name">Element</span><span class="token punctuation">:</span> <span class="token class-name">Sendable</span> <span class="token operator">&amp;</span> <span class="token class-name">Codable</span>
+  distributed <span class="token keyword">func</span> <span class="token function-definition function">exampleNextElement</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">async</span> <span class="token keyword">throws</span> <span class="token operator">-&gt;</span> <span class="token class-name">Element</span><span class="token operator">?</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Le mécanisme permet aux développeurs d'écrire des composants distribués réutilisables sur n'importe quel système d'acteurs (Cluster, IPC, etc.) tant que la contrainte de sérialisation est respectée. La vérification se fait à la compilation : si un type ne respecte pas la <code>SerializationRequirement</code> définie par l'<code>ActorSystem</code>, le code ne compile pas, garantissant la sécurité lors de l'appel distant.</p>
+<h4 id="r%C3%A9solution-via-les-identifiants-de-protocole" tabindex="-1"><a href="#r%C3%A9solution-via-les-identifiants-de-protocole" class="header-anchor">Résolution via les identifiants de protocole</a></h4>
+<p>Le système utilise désormais le nom de la méthode du protocole (ex: <code>Shared.$Capybara.name</code>) pour identifier l'appel sur le réseau. Le récepteur reçoit cet identifiant et utilise la table des témoins (<em>witness table</em>) du protocole pour router l'appel vers l'implémentation concrète. Cela assure une compatibilité et une stabilité de l'interface, même si l'implémentation concrète change de nom ou de structure interne.</p>
 
   </div>
 </article>

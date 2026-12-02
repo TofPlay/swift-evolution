@@ -121,63 +121,103 @@
 <h2 id="g%C3%A9n%C3%A9r%C3%A9-avec" tabindex="-1"><a href="#g%C3%A9n%C3%A9r%C3%A9-avec" class="header-anchor">Généré avec</a></h2>
 <p>LM Studio/Gemma 4</p>
 <h2 id="disponible-%C3%A0-partir-de" tabindex="-1"><a href="#disponible-%C3%A0-partir-de" class="header-anchor">Disponible à partir de</a></h2>
-<p>Swift 6.0</p>
+<p>Swift 6</p>
 <h2 id="lien" tabindex="-1"><a href="#lien" class="header-anchor">Lien</a></h2>
 <p><a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0418-inferring-sendable-for-methods.md">SE-0418 - Inferring Sendable for methods and key path literals</a></p>
 <h2 id="r%C3%A9sum%C3%A9" tabindex="-1"><a href="#r%C3%A9sum%C3%A9" class="header-anchor">Résumé</a></h2>
-<p>Cette proposition introduit l'inférence automatique de la conformité au protocole <code>Sendable</code> pour certaines constructions du langage afin d'améliorer l'ergonomie de la concurrence sans nécessiter de boilerplate excessif.</p>
-<p>Les changements majeurs incluent :</p>
+<p>La proposition SE-0418 introduit des améliorations significatives concernant l'inférence de la conformité au protocole <code>Sendable</code> pour les fonctions et les <code>KeyPath</code> literals. L'objectif est d'améliorer l'ergonomie du langage lors de l'utilisation de la concurrence en permettant au compilateur de déduire automatiquement la capacité <code>Sendable</code> dans des cas où elle est implicitement présente, tout en offrant un contrôle précis via la composition de types.</p>
+<p>Le mécanisme repose sur cinq piliers :</p>
 <ol>
-<li><strong>Méthodes (partiellement ou non appliquées) :</strong> Si un type nominal est <code>Sendable</code>, ses méthodes (qu'elles soient appelées sur une instance ou via un nom de type) sont désormais inférées comme <code>@Sendable</code>.</li>
-<li><strong>Key Path Literals :</strong> La restriction imposant que tous les littéraux de clé de chemin soient <code>Sendable</code> est assouplie. La conformité <code>Sendable</code> est désormais inférée si le <code>KeyPath</code> ne capture aucun type non-<code>Sendable</code> (comme des propriétés isolées sur un <code>MainActor</code>). Les développeurs peuvent explicitement demander la conformité via l'opérateur de composition <code>&amp; Sendable</code>.</li>
-<li><strong>Fonctions non locales :</strong> Les fonctions globales et statiques sont désormais considérées comme <code>@Sendable</code> par défaut.</li>
-<li><strong>Restrictions :</strong> Il est interdit de marquer une méthode <code>@Sendable</code> si le type sur lequel elle est définie ne l'est pas.</li>
+<li><strong>Inférence pour les méthodes :</strong> Les références vers des méthodes (qu'elles soient partiellement appliquées ou non) d'un type conforme à <code>Sendable</code> sont automatiquement traitées comme <code>@Sendable</code>.</li>
+<li><strong>Inférence pour les fonctions non locales :</strong> Les fonctions globales et les fonctions statiques sont considérées comme <code>@Sendable</code> par défaut.</li>
+<li><strong>Inférence pour les <code>KeyPath</code> :</strong> Les <code>KeyPath</code> literals ne sont plus systématiquement imposés comme <code>Sendable</code>. Le compilateur infère la conformité <code>Sendable</code> (via <code>&amp; Sendable</code>) si le <code>KeyPath</code> ne capture aucun type non-<code>Sendable</code> et ne réfère pas à des propriétés isolées (comme celles d'un <code>actor</code>).</li>
+<li><strong>Contrôle explicite des <code>KeyPath</code> :</strong> Les développeurs peuvent désormais choisir de déclarer un <code>KeyPath</code> comme <code>Sendable</code> ou non, et peuvent utiliser la composition de types (<code>&amp; Sendable</code>) ou le type de fonction <code>@Sendable</code> pour atteindre le même résultat.</li>
+<li><strong>Restriction de sécurité :</strong> Il est désormais interdit de marquer une méthode <code>@Sendable</code> si le type propriétaire (<code>class</code> ou <code>struct</code>) ne respecte pas lui-même la conformité <code>Sendable</code>.</li>
 </ol>
 <h2 id="exemple" tabindex="-1"><a href="#exemple" class="header-anchor">Exemple</a></h2>
 <h3 id="avant-se-0418" tabindex="-1"><a href="#avant-se-0418" class="header-anchor">Avant SE-0418</a></h3>
-<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">struct</span> <span class="token class-name">S</span> <span class="token punctuation">{</span> 
-    <span class="token keyword">func</span> <span class="token function-definition function">f</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span><span class="token punctuation">}</span> 
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">struct</span> <span class="token class-name">S</span><span class="token punctuation">:</span> <span class="token class-name">Sendable</span> <span class="token punctuation">{</span>
+  <span class="token keyword">func</span> <span class="token function-definition function">f</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token punctuation">}</span>
 <span class="token punctuation">}</span>
 
-<span class="token keyword">struct</span> <span class="token class-name">User</span><span class="token punctuation">:</span> <span class="token class-name">Sendable</span> <span class="token punctuation">{</span> 
-    <span class="token keyword">func</span> <span class="token function-definition function">updatePassword</span><span class="token punctuation">(</span>new<span class="token punctuation">:</span> <span class="token class-name">String</span><span class="token punctuation">,</span> old<span class="token punctuation">:</span> <span class="token class-name">String</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Bool</span> <span class="token punctuation">{</span> <span class="token keyword">return</span> <span class="token boolean">true</span> <span class="token punctuation">}</span> 
+<span class="token keyword">protocol</span> <span class="token class-name">P</span><span class="token punctuation">:</span> <span class="token class-name">Sendable</span> <span class="token punctuation">{</span>
+  <span class="token keyword">init</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
 <span class="token punctuation">}</span>
 
-<span class="token comment">// Erreur ou avertissement : la méthode est vue comme non-Sendable</span>
-<span class="token keyword">let</span> partial<span class="token punctuation">:</span> <span class="token attribute atrule">@Sendable</span> <span class="token punctuation">(</span><span class="token class-name">String</span><span class="token punctuation">,</span> <span class="token class-name">String</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Bool</span> <span class="token operator">=</span> <span class="token class-name">User</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span>updatePassword 
+<span class="token keyword">struct</span> <span class="token class-name">Container</span><span class="token operator">&lt;</span><span class="token class-name">T</span><span class="token operator">&gt;</span> <span class="token keyword">where</span> <span class="token class-name">T</span><span class="token punctuation">:</span> <span class="token class-name">Sendable</span> <span class="token punctuation">{</span>
+  <span class="token keyword">let</span> action<span class="token punctuation">:</span> <span class="token punctuation">(</span><span class="token class-name">T</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Void</span>
+<span class="token punctuation">}</span>
 
+<span class="token comment">// Problème 1 : Nécessité de wrap dans une closure pour la conformité</span>
+<span class="token keyword">func</span> <span class="token function-definition function">g</span><span class="token operator">&lt;</span><span class="token class-name">T</span><span class="token operator">&gt;</span><span class="token punctuation">(</span>f<span class="token punctuation">:</span> <span class="token attribute atrule">@escaping</span> <span class="token attribute atrule">@Sendable</span> <span class="token punctuation">(</span><span class="token class-name">T</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Void</span><span class="token punctuation">)</span> <span class="token keyword">where</span> <span class="token class-name">T</span><span class="token punctuation">:</span> <span class="token class-name">P</span> <span class="token punctuation">{</span>
+  <span class="token class-name">Task</span> <span class="token punctuation">{</span> <span class="token keyword">let</span> <span class="token omit keyword">_</span> <span class="token operator">=</span> <span class="token function">f</span><span class="token punctuation">(</span><span class="token class-name">T</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+<span class="token function">g</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token attribute atrule">@Sendable</span> <span class="token keyword">in</span> <span class="token class-name">S</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">f</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">}</span><span class="token punctuation">)</span> 
+
+<span class="token comment">// Problème 2 : Restriction excessive sur les KeyPath</span>
 <span class="token keyword">class</span> <span class="token class-name">Info</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
-<span class="token keyword">struct</span> <span class="token class-name">UserInfo</span> <span class="token punctuation">{</span>
-    <span class="token keyword">let</span> info<span class="token punctuation">:</span> <span class="token class-name">Info</span>
+<span class="token keyword">struct</span> <span class="token class-name">User</span> <span class="token punctuation">{</span>
+  <span class="token keyword">subscript</span><span class="token punctuation">(</span><span class="token omit keyword">_</span> info<span class="token punctuation">:</span> <span class="token class-name">Info</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Int</span> <span class="token punctuation">{</span> <span class="token keyword">return</span> <span class="token number">0</span> <span class="token punctuation">}</span>
 <span class="token punctuation">}</span>
-<span class="token comment">// Erreur : le KeyPath capture un type non-Sendable (Info)</span>
-<span class="token keyword">let</span> entry<span class="token punctuation">:</span> <span class="token class-name">KeyPath</span><span class="token operator">&lt;</span><span class="token class-name">UserInfo</span><span class="token punctuation">,</span> <span class="token class-name">Info</span><span class="token operator">&gt;</span> <span class="token operator">=</span> <span class="token punctuation">\</span><span class="token punctuation">.</span>info
+<span class="token comment">// Warning: cannot form key path that captures non-sendable type 'Info'</span>
+<span class="token keyword">let</span> kp<span class="token punctuation">:</span> <span class="token class-name">KeyPath</span><span class="token operator">&lt;</span><span class="token class-name">User</span><span class="token punctuation">,</span> <span class="token class-name">Int</span><span class="token operator">&gt;</span> <span class="token operator">=</span> <span class="token punctuation">\</span><span class="token punctuation">.</span><span class="token punctuation">[</span><span class="token class-name">Info</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">]</span>
 </code></pre>
-<p>L'absence d'inférence automatique oblige les développeurs à utiliser des wrappers de closure (<code>{ @Sendable in ... }</code>) ou à déclarer explicitement la Sendabilité, même lorsque le code est intrinsèquement sûr, ce qui crée de la friction et du bruit visuel.</p>
+<p>Le langage impose une conformité <code>Sendable</code> stricte aux <code>KeyPath</code> literals, ce qui génère des avertissements même lorsque le code est sûr et n'est pas utilisé à travers des frontières d'isolation. De même, l'utilisation de méthodes comme valeurs nécessite souvent l'enveloppement manuel dans des closures <code>@Sendable</code> pour satisfaire les contraintes de type génériques, augmentant ainsi la complexité du code.</p>
 <h3 id="apr%C3%A8s-se-0418" tabindex="-1"><a href="#apr%C3%A8s-se-0418" class="header-anchor">Après SE-0418</a></h3>
-<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">struct</span> <span class="token class-name">S</span> <span class="token punctuation">{</span> 
-    <span class="token keyword">func</span> <span class="token function-definition function">f</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span><span class="token punctuation">}</span> 
+<h4 id="inf%C3%A9rence-pour-les-m%C3%A9thodes-partiellement-appliqu%C3%A9es-ou-non-appliqu%C3%A9es" tabindex="-1"><a href="#inf%C3%A9rence-pour-les-m%C3%A9thodes-partiellement-appliqu%C3%A9es-ou-non-appliqu%C3%A9es" class="header-anchor">Inférence pour les méthodes partiellement appliquées ou non appliquées</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">struct</span> <span class="token class-name">User</span><span class="token punctuation">:</span> <span class="token class-name">Sendable</span> <span class="token punctuation">{</span>
+  <span class="token keyword">func</span> <span class="token function-definition function">update</span><span class="token punctuation">(</span>name<span class="token punctuation">:</span> <span class="token class-name">String</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token punctuation">}</span>
 <span class="token punctuation">}</span>
 
-<span class="token keyword">struct</span> <span class="token class-name">User</span><span class="token punctuation">:</span> <span class="token class-name">Sendable</span> <span class="token punctuation">{</span> 
-    <span class="token keyword">func</span> <span class="token function-definition function">updatePassword</span><span class="token punctuation">(</span>new<span class="token punctuation">:</span> <span class="token class-name">String</span><span class="token punctuation">,</span> old<span class="token punctuation">:</span> <span class="token class-name">String</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Bool</span> <span class="token punctuation">{</span> <span class="token keyword">return</span> <span class="token boolean">true</span> <span class="token punctuation">}</span> 
-<span class="token punctuation">}</span>
+<span class="token comment">// Inférence pour la méthode non appliquée (unapplied)</span>
+<span class="token keyword">let</span> unapplied<span class="token punctuation">:</span> <span class="token attribute atrule">@Sendable</span> <span class="token punctuation">(</span><span class="token class-name">User</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Void</span> <span class="token operator">=</span> <span class="token class-name">User</span><span class="token punctuation">.</span>update 
 
-<span class="token comment">// Succès : l'inférence applique @Sendable automatiquement</span>
-<span class="token keyword">let</span> partial<span class="token punctuation">:</span> <span class="token attribute atrule">@Sendable</span> <span class="token punctuation">(</span><span class="token class-name">String</span><span class="token punctuation">,</span> <span class="token class-name">String</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Void</span> <span class="token operator">=</span> <span class="token class-name">User</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span>updatePassword 
-
-<span class="token keyword">class</span> <span class="token class-name">Info</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
-<span class="token keyword">struct</span> <span class="token class-name">UserInfo</span> <span class="token punctuation">{</span>
-    <span class="token keyword">let</span> info<span class="token punctuation">:</span> <span class="token class-name">Info</span>
-<span class="token punctuation">}</span>
-
-<span class="token comment">// Succès : le KeyPath est inféré comme non-Sendable (pas de contrainte)</span>
-<span class="token keyword">let</span> entry <span class="token operator">=</span> <span class="token punctuation">\</span><span class="token punctuation">.</span>info 
-
-<span class="token comment">// Succès : utilisation explicite de Sendable via composition</span>
-<span class="token keyword">let</span> sendableEntry<span class="token punctuation">:</span> <span class="token class-name">KeyPath</span><span class="token operator">&lt;</span><span class="token class-name">UserInfo</span><span class="token punctuation">,</span> <span class="token class-name">Info</span><span class="token operator">&gt;</span> <span class="token operator">&amp;</span> <span class="token class-name">Sendable</span> <span class="token operator">=</span> <span class="token punctuation">\</span><span class="token punctuation">.</span>info <span class="token comment">// Erreur si Info n'est pas Sendable</span>
+<span class="token comment">// Inférence pour la méthode partiellement appliquée (partial)</span>
+<span class="token keyword">let</span> partial<span class="token punctuation">:</span> <span class="token attribute atrule">@Sendable</span> <span class="token punctuation">(</span><span class="token class-name">String</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">Void</span> <span class="token operator">=</span> <span class="token class-name">User</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span>update
 </code></pre>
-<p>Le compilateur infère désormais la <code>Sendability</code> pour les méthodes de types <code>Sendable</code> et les <code>KeyPath</code> ne capturant pas de types non-<code>Sendable</code>, simplifiant ainsi l'utilisation de la concurrence dans les APIs existantes.</p>
+<p>Le compilateur déduit que si le type propriétaire est <code>Sendable</code>, alors ses méthodes le sont aussi lorsqu'elles sont utilisées comme valeurs. Cela élimine le besoin de créer des closures de wrapper manuelles pour passer des méthodes à des fonctions génériques exigeant <code>@Sendable</code>.</p>
+<h4 id="inf%C3%A9rence-pour-les-fonctions-non-locales" tabindex="-1"><a href="#inf%C3%A9rence-pour-les-fonctions-non-locales" class="header-anchor">Inférence pour les fonctions non locales</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">func</span> <span class="token function-definition function">globalTask</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span> <span class="token punctuation">}</span>
+
+<span class="token comment">// Le compilateur infère que globalTask est @Sendable</span>
+<span class="token class-name">Task</span> <span class="token punctuation">{</span>
+    <span class="token function">globalTask</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Les fonctions globales et statiques sont considérées comme <code>@Sendable</code> par défaut puisqu'elles ne capturent pas de variables locales, simplifiant ainsi leur passage dans les contextes asynchrones comme <code>Task.detached</code>.</p>
+<h4 id="inf%C3%A9rence-et-contr%C3%B4le-de-la-conformit%C3%A9-des-keypath" tabindex="-1"><a href="#inf%C3%A9rence-et-contr%C3%B4le-de-la-conformit%C3%A9-des-keypath" class="header-anchor">Inférence et contrôle de la conformité des KeyPath</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">struct</span> <span class="token class-name">User</span> <span class="token punctuation">{</span>
+  <span class="token keyword">var</span> name<span class="token punctuation">:</span> <span class="token class-name">String</span>
+  <span class="token attribute atrule">@MainActor</span> <span class="token keyword">var</span> age<span class="token punctuation">:</span> <span class="token class-name">Int</span>
+<span class="token punctuation">}</span>
+
+<span class="token comment">// Inférence : KP est non-Sendable car lié à un MainActor</span>
+<span class="token keyword">let</span> ageKP <span class="token operator">=</span> <span class="token punctuation">\</span><span class="token class-name">User</span><span class="token punctuation">.</span>age 
+
+<span class="token comment">// Inférence : KP est Sendable car il ne capture rien de non-Sendable</span>
+<span class="token keyword">let</span> nameKP <span class="token operator">=</span> <span class="token punctuation">\</span><span class="token class-name">User</span><span class="token punctuation">.</span>name 
+<span class="token comment">// Le type est KeyPath&lt;User, String&gt; &amp; Sendable</span>
+
+<span class="token comment">// Contrôle explicite :</span>
+<span class="token keyword">let</span> explicitKP<span class="token punctuation">:</span> <span class="token class-name">KeyPath</span><span class="token operator">&lt;</span><span class="token class-name">User</span><span class="token punctuation">,</span> <span class="token class-name">String</span><span class="token operator">&gt;</span> <span class="token operator">&amp;</span> <span class="token class-name">Sendable</span> <span class="token operator">=</span> <span class="token punctuation">\</span><span class="token punctuation">.</span>name
+
+<span class="token comment">// Conversion possible vers un type de fonction</span>
+<span class="token keyword">let</span> nameFunc<span class="token punctuation">:</span> <span class="token attribute atrule">@Sendable</span> <span class="token punctuation">(</span><span class="token class-name">User</span><span class="token punctuation">)</span> <span class="token operator">-&gt;</span> <span class="token class-name">String</span> <span class="token operator">=</span> <span class="token punctuation">\</span><span class="token punctuation">.</span>name
+</code></pre>
+<p>La contrainte de <code>Sendable</code> systématique sur les <code>KeyPath</code> literals est levée. Le compilateur infère la conformité <code>Sendable</code> si le chemin ne présente aucun risque de data race. Cela permet d'éviter des avertissements erronés tout en autorisant l'utilisation de la composition <code>&amp; Sendable</code> pour les besoins de sécurité explicites.</p>
+<h4 id="interdiction-des-m%C3%A9thodes-%40sendable-sur-des-types-non-sendable" tabindex="-1"><a href="#interdiction-des-m%C3%A9thodes-%40sendable-sur-des-types-non-sendable" class="header-anchor">Interdiction des méthodes @Sendable sur des types non-Sendable</a></h4>
+<pre class="language-swift" tabindex="0"><code class="language-swift"><span class="token keyword">class</span> <span class="token class-name">DataContainer</span> <span class="token punctuation">{</span>
+  <span class="token keyword">var</span> value<span class="token punctuation">:</span> <span class="token class-name">Int</span> <span class="token operator">=</span> <span class="token number">0</span>
+  
+  <span class="token comment">// Erreur : impossible de marquer la méthode @Sendable </span>
+  <span class="token comment">// car le type 'DataContainer' n'est pas Sendable</span>
+  <span class="token attribute atrule">@Sendable</span> <span class="token keyword">func</span> <span class="token function-definition function">update</span><span class="token punctuation">(</span>new<span class="token punctuation">:</span> <span class="token class-name">Int</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    value <span class="token operator">=</span> new
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Cette règle empêche l'utilisation accidentelle de <code>@Sendable</code> sur des méthodes appartenant à des types non sûrs (comme une <code>class</code> avec des propriétés mutables), ce qui aurait pu masquer des data races.</p>
+<p>La proposition résout les problèmes de verbosité en automatisant l'application de <code>@Sendable</code> pour les éléments intrinsèquement sûrs (méthodes de types <code>Sendable</code>, fonctions globales) et en assouplissant les restrictions sur les <code>KeyPath</code> pour coller à la réalité technique de l'utilisation des données.</p>
 
   </div>
 </article>
